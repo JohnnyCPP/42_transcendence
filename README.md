@@ -510,6 +510,28 @@ A misconfigured production container therefore exits immediately rather than ser
 
 ### Users and roles
 
+#### Self-service profile
+
+From **Mi perfil** (`/profile`), signed-in users can edit their display name, biography, and optional email.
+
+- `GET /api/v1/users/me` returns the current user's profile, including nullable `bio` and `avatarUrl`.
+- `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear an optional field. The response contains the updated profile.
+- Sending `email` requires recent reauthentication via `POST /api/v1/reauthenticate` in the same session, including a second factor when enabled. Duplicate email addresses return `409 Conflict`.
+
+#### Profile avatar
+
+- `POST /api/v1/users/me/avatar` accepts a single multipart file in the `avatar` field. PNG, JPEG and WebP are supported up to 2 MiB. It returns `201` with the new `avatarUrl` and removes the previous file.
+- `DELETE /api/v1/users/me/avatar` returns `204` and restores the default avatar. The profile offers a preview before upload and shows upload progress.
+- Images are served from `/api/v1/avatars/:filename` under immutable URLs. Docker Compose persists files in the `uploads_data` volume. Outside Compose, set `UPLOADS_DIR` to a writable directory (default `uploads`). Avatar files are stored in its `avatars` subdirectory.
+
+#### Friendships
+
+All endpoints below require an authenticated session. Use `GET /api/v1/users/search?q=...` to find active users by username or display name. Search ignores letter case, excludes the caller, and supports `limit` and `offset`. Results contain the user's ID, username, display name and avatar URL.
+
+1. Send `POST /api/v1/friends/requests` with `{ "userId": "..." }`. A new request returns `201 Created`. A request to yourself returns `400`. An existing pending request in either direction or an accepted friendship returns `409`.
+2. The recipient sees the pending request in `GET /api/v1/friends/requests`. Only the recipient can resolve it with `POST /api/v1/friends/requests/:id/accept` or `POST /api/v1/friends/requests/:id/decline`. Declining deletes the request, so a new request can be sent later.
+3. After acceptance, both users see the friendship in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`. The list returns `onlineStatus: null` until the presence service is available.
+
 | Scope | Roles | Meaning |
 | --- | --- | --- |
 | Global | `user`, `moderator`, `admin` | Moderators and admins can read users; admins can manage them. |

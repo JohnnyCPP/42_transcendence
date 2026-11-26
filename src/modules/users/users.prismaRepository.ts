@@ -1,10 +1,12 @@
-import { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { createRandomToken } from '../../shared/crypto/createRandomToken.js';
 import { conflict } from '../../shared/errors/httpErrors.js';
-import type { CreateUserInput, User, UserFilters, UserChanges } from './users.types.js';
+import type { CreateUserInput, PublicUser, User, UserFilters, UserChanges, UserProfileChanges } from './users.types.js';
 import type { UsersRepository } from './users.repository.js';
 import type { Page, PaginationInput } from '../../shared/pagination.js';
 import { GLOBAL_ROLE } from '../authorization/roles.js';
+
+const publicUserSelect = { id: true, username: true, displayName: true, avatarUrl: true } as const;
 
 export class PrismaUsersRepository implements UsersRepository 
 {
@@ -85,15 +87,71 @@ export class PrismaUsersRepository implements UsersRepository
       throw error;
     }
   }
+
+  async searchActive(query: string, excludeId: string, pagination: PaginationInput): Promise<Page<PublicUser>>
+  {
+    // Prisma's contains uses ILIKE on PostgreSQL. Treat wildcard characters literally.
+    const contains = query.replace(/[\\%_]/g, '\\$&');
+    const where: Prisma.UserWhereInput = {
+      status: 'active',
+      id: { not: excludeId },
+      OR: [{ username: { contains, mode: 'insensitive' } }, { displayName: { contains, mode: 'insensitive' } }]
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where, select: publicUserSelect, orderBy: { username: 'asc' },
+        skip: pagination.offset, take: pagination.limit
+      }),
+      this.prisma.user.count({ where })
+    ]);
+    return { items, total, ...pagination };
+  }
+
+  findActiveSummaries(ids: string[]): Promise<PublicUser[]>
+  {
+    return this.prisma.user.findMany({
+      where: { id: { in: ids }, status: 'active' },
+      select: publicUserSelect
+    });
+  }
+
+  async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>
+  {
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id, status: 'active' },
+        data: {
+          ...changes,
+          email: changes.email === undefined ? undefined : changes.email?.trim().toLowerCase() ?? null
+        }
+      });
+      return mapUser(updated);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw conflict('Email already exists');
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') return null;
+      throw error;
+    }
+  }
+
+  async replaceAvatar(id: string, previousUrl: string | null, avatarUrl: string | null): Promise<boolean>
+  {
+    const result = await this.prisma.user.updateMany({
+      where: { id, status: 'active', avatarUrl: previousUrl },
+      data: { avatarUrl }
+    });
+    return result.count === 1;
+  }
 }
 
-function mapUser(row: Awaited<ReturnType<PrismaClient['user']['findUnique']>> & object): User 
+export function mapUser(row: Awaited<ReturnType<PrismaClient['user']['findUnique']>> & object): User
 {
   return {
     id: row.id,
     username: row.username,
     email: row.email,
     displayName: row.displayName,
+    bio: row.bio,
+    avatarUrl: row.avatarUrl,
     role: row.role as User['role'],
     status: row.status as User['status'],
     createdAt: row.createdAt,

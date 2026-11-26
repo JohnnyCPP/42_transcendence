@@ -3,6 +3,7 @@ import { AuthenticationService } from "../modules/authentication/authentication.
 import { BoardsService } from "../modules/boards/boards.service.js";
 import { CardsService } from "../modules/cards/cards.service.js";
 import { CommentsService } from "../modules/comments/comments.service.js";
+import { FriendsService } from "../modules/friends/friends.service.js";
 import { ListsService } from "../modules/lists/lists.service.js";
 import { OrganizationsService } from "../modules/organizations/organizations.service.js";
 import { PublicApiService } from "../modules/publicApi/publicApi.service.js";
@@ -23,6 +24,7 @@ export	type	Services =
 	boardsService: BoardsService;
 	cardsService: CardsService;
 	commentsService: CommentsService;
+	friendsService: FriendsService;
 	listsService: ListsService;
 	organizationsService: OrganizationsService;
 	publicApiService: PublicApiService;
@@ -68,6 +70,7 @@ export	function	createServices(repositories: Repositories): Services
 	listsService = new ListsService(repositories.listsRepository, boardsService);
 	cardsService = new CardsService(repositories.cardsRepository, listsService);
 	const commentsService = new CommentsService(repositories.commentsRepository, cardsService);
+	const friendsService = new FriendsService(repositories.friendsRepository, usersService);
 	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
 	return {
 
@@ -76,6 +79,7 @@ export	function	createServices(repositories: Repositories): Services
 		boardsService,
 		cardsService,
 		commentsService,
+		friendsService,
 		listsService,
 		organizationsService,
 		publicApiService,

@@ -1,13 +1,18 @@
 import {
 	deleteUserDocs,
 	getMeDocs,
+	getMyProfileDocs,
 	getUserDocs,
 	listAdminUsersDocs,
 	listUsersDocs,
-	updateUserDocs
+	publicUserSchema,
+	updateUserDocs,
+	updateMyProfileDocs,
+	userErrorSchema
 } from "./users.types.js";
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../authorization/requireAuth.js';
+import { assertRecentReauthentication } from '../authorization/assertRecentReauthentication.js';
 import { requireRole } from '../authorization/requireRole.js';
 import type { SessionsService } from '../sessions/sessions.service.js';
 import type { UsersService } from './users.service.js';
@@ -43,6 +48,22 @@ export async function registerUserRoutes(app: FastifyInstance, sessionsService: 
   }, async (request) => ({
     user: request.currentUser!
   }));
+
+  typedApp.get('/api/v1/users/me', {
+    preHandler: requireAuth(sessionsService),
+    schema: getMyProfileDocs
+  }, async (request) => ({ user: request.currentUser! }));
+
+  typedApp.patch('/api/v1/users/me', {
+    preHandler: requireAuth(sessionsService),
+    schema: updateMyProfileDocs
+  }, async (request) => {
+    if (request.body.email !== undefined) {
+      assertRecentReauthentication(request.currentSession!.reauthenticatedAt);
+    }
+    const user = await usersService.updateProfile(request.currentUser!.id, request.body);
+    return { user };
+  });
 
   typedApp.get(
     '/api/v1/admin-users',
@@ -90,6 +111,28 @@ export async function registerUserRoutes(app: FastifyInstance, sessionsService: 
 			security: getUserDocs.security
 		}
   }, async (request) => ({ user: await usersService.getManagedUser(request.params.id) }));
+
+  typedApp.get('/api/v1/users/search', {
+    preHandler: requireAuth(sessionsService),
+    schema: {
+      tags: ['Users'],
+      summary: 'Search active users by username or display name',
+      querystring: paginationQuerySchema.extend({ q: z.string().trim().min(1).max(100) }),
+      response: {
+        200: z.object({
+          users: z.array(publicUserSchema),
+          pagination: z.object({ limit: z.number(), offset: z.number(), total: z.number(), hasMore: z.boolean() })
+        }),
+        400: userErrorSchema,
+        401: userErrorSchema
+      },
+      security: []
+    }
+  }, async (request) => {
+    const { q, limit, offset } = request.query;
+    const page = await usersService.searchUsers(q, request.currentUser!.id, { limit, offset });
+    return { users: page.items, pagination: paginationMetadata(page) };
+  });
 
   typedApp.patch('/api/v1/users/:id', {
     preHandler: [requireAuth(sessionsService), requireRole(GLOBAL_ROLE.ADMIN)],

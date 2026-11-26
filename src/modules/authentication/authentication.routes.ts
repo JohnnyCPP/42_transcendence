@@ -1,5 +1,5 @@
 import { clearSessionCookie, setSessionCookie } from "../../shared/http/cookies.js";
-import { forbidden } from "../../shared/errors/httpErrors.js";
+import { assertRecentReauthentication } from "../authorization/assertRecentReauthentication.js";
 import {
 	registerDocs,
 	loginDocs,
@@ -178,12 +178,7 @@ export	async	function	registerAuthenticationRoutes(fastifyInstance: FastifyInsta
 	}, async (request) => {
 
 		const	body = request.body;
-		const	reauthenticatedAt = request.currentSession!.reauthenticatedAt;
-
-		if (!reauthenticatedAt || Date.now() - reauthenticatedAt.getTime() > securityConfig.sensitiveActionTtlMs)
-		{
-			throw forbidden("Recent reauthentication required", "REAUTHENTICATION_REQUIRED");
-		}
+		assertRecentReauthentication(request.currentSession!.reauthenticatedAt);
 		await authenticationService.changePassword(request.currentUser!.id, body.newPassword);
 		await sessionsService.revokeOtherUserSessions(request.currentUser!.id, request.currentSession!.id);
 		return { ok: true } as const;

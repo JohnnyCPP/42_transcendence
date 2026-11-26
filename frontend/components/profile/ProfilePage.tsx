@@ -5,6 +5,8 @@ import Link from 'next/link';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import type { AuthUser } from '@/components/auth';
+import { ReauthSection } from '@/components/settings/ReauthSection';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import {
   Button,
   FormErrorBanner,
@@ -14,6 +16,7 @@ import {
   uiStyles,
 } from '@/components/ui';
 import { useProfileForm } from './useProfileForm';
+import { AvatarEditor } from './AvatarEditor';
 
 const ROLE_LABELS: Record<string, string> = {
   user: 'Usuario',
@@ -27,8 +30,7 @@ function ProfileHeader() {
       <p className={uiStyles.pageKicker}>Cuenta</p>
       <h1 className={uiStyles.pageTitle}>Mi perfil</h1>
       <p className={`max-w-2xl ${uiStyles.pageLead}`}>
-        Consulta tus datos de cuenta y actualiza el nombre visible o el correo.
-        El username no se puede cambiar desde aquí.
+        Actualiza tu nombre visible, biografía y correo.
       </p>
       <Link
         href="/settings"
@@ -41,29 +43,15 @@ function ProfileHeader() {
   );
 }
 
-function ProfileAvatar({ user }: { user: AuthUser }) {
+function ProfileAvatar({ user, avatarUrl }: { user: AuthUser; avatarUrl: string | null }) {
   const displayName = user.name || user.username || 'Usuario';
-  const initial = displayName.charAt(0).toUpperCase();
   const roleLabel = user.role
     ? (ROLE_LABELS[user.role] ?? user.role)
     : null;
 
   return (
     <div className="flex flex-wrap items-center gap-4">
-      <div
-        className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-outline-variant bg-primary/10 text-xl font-semibold text-primary"
-        aria-hidden={!user.avatar}
-      >
-        {user.avatar ? (
-          <img
-            src={user.avatar}
-            alt={`Avatar de ${displayName}`}
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span>{initial}</span>
-        )}
-      </div>
+      <UserAvatar username={user.username} displayName={displayName} avatarUrl={avatarUrl} className="h-16 w-16 text-xl" />
       <div className="min-w-0 space-y-1">
         <p className="truncate text-lg font-semibold text-on-surface">
           {displayName}
@@ -86,11 +74,11 @@ interface ProfileFormProps {
 }
 
 /**
- * Formulario de perfil: avatar + rol, username solo lectura, displayName / email.
+ * Formulario de perfil del usuario autenticado.
  */
 export function ProfileForm({ form }: ProfileFormProps) {
-  if (!form.user) {
-    return (
+  if (!form.user || !form.profile) {
+    return form.error ? <FormErrorBanner error={form.error} /> : (
       <p className="text-sm text-on-surface-variant">
         Cargando datos de la sesión…
       </p>
@@ -102,7 +90,7 @@ export function ProfileForm({ form }: ProfileFormProps) {
       onSubmit={form.handleSave}
       className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}
     >
-      <ProfileAvatar user={form.user} />
+      <ProfileAvatar user={form.user} avatarUrl={form.profile.avatarUrl} />
 
       <TextInput
         id="profile-username"
@@ -134,6 +122,19 @@ export function ProfileForm({ form }: ProfileFormProps) {
         onChange={form.setEmail}
         placeholder="tu@correo.com"
       />
+      <div className="space-y-1">
+        <label htmlFor="profile-bio" className={uiStyles.formLabel}>Biografía</label>
+        <textarea
+          id="profile-bio"
+          name="bio"
+          rows={4}
+          maxLength={500}
+          value={form.bio}
+          disabled={form.isSaving}
+          onChange={(event) => form.setBio(event.target.value)}
+          className={uiStyles.input}
+        />
+      </div>
 
       <FormErrorBanner error={form.error} />
 
@@ -158,8 +159,6 @@ export function ProfileForm({ form }: ProfileFormProps) {
 
 /**
  * Página de perfil del usuario autenticado (`/profile`).
- *
- * Persistencia: `PATCH /me` (contrato FE; BE self-service pendiente).
  */
 export function ProfilePage() {
   const [searchQuery, setSearchQuery] = useState('');
@@ -171,6 +170,12 @@ export function ProfilePage() {
         <div className={`${uiStyles.pageContent} space-y-8`}>
           <ProfileHeader />
           <ProfileForm form={form} />
+          {form.profile && (
+            <AvatarEditor avatarUrl={form.profile.avatarUrl} onChange={form.handleAvatarChange} />
+          )}
+          {form.needsReauthentication && (
+            <ReauthSection onSuccess={form.handleReauthenticated} />
+          )}
         </div>
       </AppShell>
     </ProtectedRoute>
