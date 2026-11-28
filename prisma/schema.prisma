@@ -461,6 +461,7 @@ model User {
   displayName          String?              @map("display_name")
   bio                  String?
   avatarUrl            String?              @map("avatar_url")
+  lastSeenAt           DateTime?            @map("last_seen_at")
   role                 GlobalRole           @default(user)
   status               UserStatus           @default(active)
   passwordCredential   PasswordCredential?

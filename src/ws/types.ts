@@ -27,6 +27,7 @@ declare module "fastify"
 }
 
 export	const	clientMessageSchema = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("subscribe:friends") }),
 	z.object({ type: z.literal("subscribe:board"), boardId: z.string().min(1) }),
 	z.object({ type: z.literal("unsubscribe:board"), boardId: z.string().min(1) })
 ]);

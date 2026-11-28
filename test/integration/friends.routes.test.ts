@@ -66,7 +66,12 @@ it('searches public users and manages friendships only for their participants', 
   expect(next.statusCode, next.body).toBe(201);
   const acceptPath = `/friends/requests/${next.json().request.id}/accept`;
   expect((await call('POST', acceptPath, bob)).statusCode).toBe(200);
-  expect(await friends(alice)).toEqual([{ ...bobSummary, onlineStatus: null }]);
+  expect(await friends(alice)).toEqual([{ ...bobSummary, onlineStatus: 'offline' }]);
+  const presence = await call('GET', `/users/${bob.id}/presence`, alice);
+  expect(presence.statusCode).toBe(200);
+  expect(presence.json()).toEqual({ status: 'offline', lastSeenAt: null });
+  expect((await call('GET', `/users/${bob.id}/presence`, carol)).statusCode).toBe(404);
+  expect((await call('GET', `/users/${bob.id}/presence`)).statusCode).toBe(401);
   expect(await friends(bob)).toMatchObject([{ id: alice.id }]);
   const duplicateFriend = await send(bob, alice.id);
   expect(duplicateFriend.statusCode).toBe(409);

@@ -16,6 +16,7 @@ import type { FastifyInstance } from "fastify";
 import type { LoginResult } from "./authentication.types.js";
 import type { SessionsService } from "../sessions/sessions.service.js";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import type { PresenceService } from '../../ws/presenceService.js';
 
 function	getUserAgent(header: string | string[] | undefined): string | null
 {
@@ -39,7 +40,7 @@ function	toPublicLoginResult(result: LoginResult)
 
 export	async	function	registerAuthenticationRoutes(fastifyInstance: FastifyInstance,
 														  authenticationService: AuthenticationService,
-														  sessionsService: SessionsService)
+																	  sessionsService: SessionsService, presence: PresenceService)
 {
 	const	typedApp = fastifyInstance.withTypeProvider<ZodTypeProvider>();
 
@@ -132,8 +133,11 @@ export	async	function	registerAuthenticationRoutes(fastifyInstance: FastifyInsta
 
 		const	token = request.cookies[securityConfig.cookieName];
 
-		if (token)
+		if (token) {
+			const session = await sessionsService.getSessionFromToken(token);
 			await sessionsService.revokeSession(token);
+			if (session) presence.closeSession(session.session.id);
+		}
 		clearSessionCookie(reply);
 		return { ok: true } as const;
 	});

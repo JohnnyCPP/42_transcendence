@@ -16,11 +16,17 @@ export interface UsersRepository
   updateManaged(id: string, changes: UserChanges): Promise<User | null>;
   updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>;
   replaceAvatar(id: string, previousUrl: string | null, avatarUrl: string | null): Promise<boolean>;
+  setLastSeenAt(id: string, at: Date): Promise<void>;
+  getLastSeenAt(id: string): Promise<Date | null>;
 }
 
 export class InMemoryUsersRepository implements UsersRepository 
 {
   private readonly users = new Map<string, User>();
+  private readonly lastSeen = new Map<string, Date>();
+
+  async setLastSeenAt(id: string, at: Date): Promise<void> { this.lastSeen.set(id, at); }
+  async getLastSeenAt(id: string): Promise<Date | null> { return this.lastSeen.get(id) ?? null; }
 
   async create(input: CreateUserInput): Promise<User>
  {

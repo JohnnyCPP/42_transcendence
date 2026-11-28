@@ -38,7 +38,8 @@ export	type	Services =
 };
 
 export	function	createServices(repositories: Repositories,
-									boardEvents: BoardEventPublisher = noopBoardEvents): Services
+									boardEvents: BoardEventPublisher = noopBoardEvents,
+									presence: { isOnline(id: string): boolean } = { isOnline: () => false }): Services
 {
 	let	apiKeysService;
 	let	authenticationService;
@@ -73,7 +74,7 @@ export	function	createServices(repositories: Repositories,
 	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
 	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents);
 	const commentsService = new CommentsService(repositories.commentsRepository, cardsService);
-	const friendsService = new FriendsService(repositories.friendsRepository, usersService);
+	const friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
 	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
 	return {
 

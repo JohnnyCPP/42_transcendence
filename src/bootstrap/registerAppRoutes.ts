@@ -14,14 +14,16 @@ import { registerUserRoutes } from "../modules/users/users.routes.js";
 import { registerAvatarRoutes } from "../modules/users/avatars.routes.js";
 import type { FastifyInstance } from "fastify";
 import type { Services } from "./createServices.js";
+import type { PresenceService } from '../ws/presenceService.js';
+import type { UsersRepository } from '../modules/users/users.repository.js';
 
-export	async	function	registerAppRoutes(fastifyInstance: FastifyInstance,
-									  		  services: Services): Promise<void>
+export async function registerAppRoutes(fastifyInstance: FastifyInstance,
+  services: Services, presence: PresenceService, usersRepository: UsersRepository): Promise<void>
 {
 	let	rateLimiter;
 
 	await registerApiKeyRoutes(fastifyInstance, services.apiKeysService, services.sessionsService);
-	await registerAuthenticationRoutes(fastifyInstance, services.authenticationService, services.sessionsService);
+	await registerAuthenticationRoutes(fastifyInstance, services.authenticationService, services.sessionsService, presence);
 	await registerBoardRoutes(fastifyInstance, services.boardsService, services.sessionsService, services.organizationsService);
 	await registerCardRoutes(fastifyInstance, services.cardsService, services.sessionsService);
 	await registerCommentRoutes(fastifyInstance, services.commentsService, services.sessionsService);
@@ -29,7 +31,7 @@ export	async	function	registerAppRoutes(fastifyInstance: FastifyInstance,
 	await registerListRoutes(fastifyInstance, services.listsService, services.sessionsService);
 	await registerOrganizationRoutes(fastifyInstance, services.organizationsService, services.sessionsService);
 	await registerTwoFactorRoutes(fastifyInstance, services.twoFactorService, services.sessionsService);
-	await registerUserRoutes(fastifyInstance, services.sessionsService, services.usersService);
+	await registerUserRoutes(fastifyInstance, services.sessionsService, services.usersService, services.friendsService, presence, usersRepository);
 	await registerAvatarRoutes(fastifyInstance, services.sessionsService, services.usersService);
 	rateLimiter = new InMemoryRateLimiter(env.PUBLIC_API_RATE_LIMIT_RPM, env.PUBLIC_API_RATE_LIMIT_WINDOW_MS);
 	await registerPublicApiRoutes(fastifyInstance, {

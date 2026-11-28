@@ -8,7 +8,12 @@ function orderedPair(firstId: string, secondId: string): FriendPair {
 }
 
 export class FriendsService {
-  constructor(private readonly repository: FriendsRepository, private readonly users: UsersService) {}
+  constructor(private readonly repository: FriendsRepository, private readonly users: UsersService,
+    private readonly presence: { isOnline(id: string): boolean } = { isOnline: () => false }) {}
+
+  async areFriends(first: string, second: string): Promise<boolean> {
+    return (await this.repository.findByPair(orderedPair(first, second)))?.status === 'accepted';
+  }
 
   async sendRequest(senderId: string, recipientId: string) {
     if (senderId === recipientId) throw badRequest('You cannot send yourself a friend request', 'SELF_FRIEND_REQUEST');
@@ -40,7 +45,7 @@ export class FriendsService {
 
   async listFriends(userId: string) {
     const contacts = await this.listContacts(userId, 'accepted');
-    return contacts.map(({ user }) => ({ ...user, onlineStatus: null }));
+    return contacts.map(({ user }) => ({ ...user, onlineStatus: this.presence.isOnline(user.id) ? 'online' as const : 'offline' as const }));
   }
 
   async resolveRequest(id: string, recipientId: string, action: 'accept' | 'decline'): Promise<void> {

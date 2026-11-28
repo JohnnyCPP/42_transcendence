@@ -21,6 +21,10 @@ import { paginationQuerySchema } from '../../shared/http/pagination.js';
 import { paginationMetadata } from '../../shared/pagination.js';
 import { z } from 'zod';
 import { GLOBAL_ROLE, GLOBAL_ROLES } from '../authorization/roles.js';
+import { notFound } from '../../shared/errors/httpErrors.js';
+import type { FriendsService } from '../friends/friends.service.js';
+import type { PresenceService } from '../../ws/presenceService.js';
+import type { UsersRepository } from './users.repository.js';
 
 const listQuerySchema = paginationQuerySchema.extend({
   role: z.enum(GLOBAL_ROLES).optional(),
@@ -34,9 +38,24 @@ const updateUserSchema = z.object({
   status: z.enum(['active', 'disabled']).optional()
 }).refine((value) => Object.keys(value).length > 0);
 
-export async function registerUserRoutes(app: FastifyInstance, sessionsService: SessionsService, usersService: UsersService) 
+export async function registerUserRoutes(app: FastifyInstance, sessionsService: SessionsService, usersService: UsersService,
+  friends: FriendsService, presence: PresenceService, usersRepository: UsersRepository)
 {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+  typedApp.get('/api/v1/users/:id/presence', {
+    preHandler: requireAuth(sessionsService),
+    schema: { tags: ['Users'], summary: 'Get a friend’s presence', params: userParamsSchema,
+      response: { 200: z.object({ status: z.enum(['online', 'offline']), lastSeenAt: z.date().nullable() }),
+        401: userErrorSchema, 404: userErrorSchema }, security: [] }
+  }, async (request) => {
+    const id = request.params.id;
+    if (id !== request.currentUser!.id && !(await friends.areFriends(id, request.currentUser!.id)))
+      throw notFound('User not found', 'USER_NOT_FOUND');
+    const user = await usersService.findById(id);
+    if (!user || user.status !== 'active') throw notFound('User not found', 'USER_NOT_FOUND');
+    return { status: presence.isOnline(id) ? 'online' as const : 'offline' as const,
+      lastSeenAt: await usersRepository.getLastSeenAt(id) };
+  });
   typedApp.get('/api/v1/me', { preHandler: requireAuth(sessionsService),
 		schema: {
 			tags: getMeDocs.tags,

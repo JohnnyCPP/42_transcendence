@@ -596,7 +596,9 @@ All endpoints below require an authenticated session. Use `GET /api/v1/users/sea
 
 1. Send `POST /api/v1/friends/requests` with `{ "userId": "..." }`. A new request returns `201 Created`. A request to yourself returns `400`. An existing pending request in either direction or an accepted friendship returns `409`.
 2. The recipient sees the pending request in `GET /api/v1/friends/requests`. Only the recipient can resolve it with `POST /api/v1/friends/requests/:id/accept` or `POST /api/v1/friends/requests/:id/decline`. Declining deletes the request, so a new request can be sent later.
-3. After acceptance, both users see the friendship in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`. The list returns `onlineStatus: null` until the presence service is available.
+3. After acceptance, both users see the friendship and its `onlineStatus` in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`.
+
+Online status is provided by the WebSocket presence service; `lastSeenAt` is the persisted fallback. An authenticated client should keep a connection to `/ws` open throughout the application and send `{"type":"subscribe:friends"}` after `ready`. It receives `{"type":"friends:presence:state","users":[{"id":"...","status":"online"}]}` followed by `{"type":"friend:presence","userId":"...","status":"offline"}` changes for accepted friends only. After reconnecting, subscribe again to get a fresh snapshot. `GET /api/v1/users/:id/presence` returns status and last-seen time to that user or an accepted friend; `GET /api/v1/friends` also includes `onlineStatus`. Presence is maintained in memory for the single backend process, counts all authenticated sockets, and waits 10 seconds after the last disconnect before reporting offline. After a restart users are offline until they reconnect. A silently broken connection can take the WebSocket heartbeat timeout plus the grace period to appear offline. The global connection and friend/profile UI are frontend work still to be integrated.
 
 | Scope | Roles | Meaning |
 | --- | --- | --- |
