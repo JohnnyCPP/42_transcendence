@@ -9,6 +9,8 @@ import { registerErrorHandlers } from "./bootstrap/registerErrorHandlers.js";
 import { registerHealthCheck } from "./bootstrap/registerHealthCheck.js";
 import { registerSwagger } from "./bootstrap/registerSwagger.js";
 import { registerTestDecorators } from "./bootstrap/registerTestDecorators.js";
+import { registerWebSocket } from "./ws/registerWebSocket.js";
+import { BoardRooms } from "./ws/boardRooms.js";
 import { requireApiKey } from "./modules/authorization/requireApiKey.js";
 import type { PrismaClient } from "@prisma/client";
 
@@ -50,11 +52,13 @@ export async function buildApp()
 	}, 60_000);
 	expiryTimer.unref();
 	fastifyInstance.addHook('onClose', async () => { clearInterval(expiryTimer); });
-	const services = createServices(repositories);
-	registerTestDecorators(fastifyInstance, services, repositories);
+	const boardRooms = new BoardRooms();
+	const services = createServices(repositories, boardRooms);
+	registerTestDecorators(fastifyInstance, services, repositories, boardRooms);
 	registerErrorHandlers(fastifyInstance);
 	registerHealthCheck(fastifyInstance, prismaClient);
 	await registerSwagger(fastifyInstance);
+	await registerWebSocket(fastifyInstance, services, boardRooms);
 	await registerAppRoutes(fastifyInstance, services);
 	// uncomment this to print routes on the terminal
 	//

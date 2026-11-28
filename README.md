@@ -52,10 +52,11 @@
 │   │   ├── twoFactor
 │   │   └── users
 │   ├── server.ts
-│   └── shared
-│       ├── crypto
-│       ├── errors
-│       └── http
+│   ├── shared
+│   │   ├── crypto
+│   │   ├── errors
+│   │   └── http
+│   └── ws
 ├── test
 │   ├── integration
 │   └── smoke
@@ -190,7 +191,8 @@ Password login is limited to five failures per IP-and-username combination and 3
 
 - `frontend/server.mjs` is a small Node.js HTTPS server that wraps Next.js, because `next start` cannot serve HTTPS.
 - `frontend/scripts/generate-cert.sh` creates the certificate with OpenSSL while the image is built (valid for `localhost` and `127.0.0.1`, 365 days). It is never committed.
-- `frontend/next.config.ts` proxies `/api/*` requests to Fastify, removing the `/api` prefix, so the browser only talks to `https://localhost`.
+- `frontend/next.config.ts` proxies `/api/*` requests to Fastify without changing the path, so the browser only talks to `https://localhost`.
+- `frontend/server.mjs` also forwards WebSocket upgrades on `/ws` to Fastify (see below).
 
 #### How to trust the certificate locally
 
@@ -206,6 +208,70 @@ docker compose cp nextjs:/app/certs/cert.pem ./localhost-cert.pem
 - **Firefox (any OS):** *Settings*, *Privacy & Security*, *View Certificates*, *Authorities*, *Import*.
 
 A new certificate is generated every time the `nextjs` image is rebuilt, so import it again after a rebuild. Delete `localhost-cert.pem` afterwards; it is ignored by Git.
+
+#### WebSockets
+
+Next.js rewrites only handle normal HTTP requests, so `server.mjs` listens for the HTTP `upgrade` event and forwards connections to `/ws` (and `/ws?...`) to `${INTERNAL_API_URL}/ws` with [`http-proxy`](https://github.com/http-party/node-http-proxy). The browser opens `wss://localhost/ws`: TLS ends in the `nextjs` container and the connection continues as plain `ws://fastify:3000/ws` inside the Compose network. Cookies are forwarded with the handshake. Upgrades to any other path are closed, and a proxy error closes only that connection without stopping the server. On `SIGTERM` or `SIGINT`, `server.mjs` also destroys the open WebSocket connections, because `server.close()` would otherwise wait for them and Docker would kill the container after 10 seconds; the board page then reconnects on its own.
+
+On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...}}`. To check it, log in at `https://localhost` and run in the browser console:
+
+```js
+const ws = new WebSocket(`wss://${location.host}/ws`);
+ws.onmessage = (event) => console.log('message:', event.data);
+ws.onclose = (event) => console.log('closed', event.code, event.reason);
+```
+
+In a private window without logging in, the same code prints `closed 4401 Unauthorized`.
+
+Messages are JSON objects with a `type` field. Client messages are validated with zod (`src/ws/types.ts`); an invalid message gets an `error` reply but does not close the connection. Messages larger than 64 KiB close the connection with code `1009`.
+
+| Direction | Message | When |
+| --- | --- | --- |
+| client → server | `{"type":"subscribe:board","boardId"}` | When opening a board |
+| client → server | `{"type":"unsubscribe:board","boardId"}` | Optional; closing the socket also leaves every board |
+| server → subscriber | `{"type":"presence:state","boardId","users":[...]}` | Confirms the subscription and lists who is already viewing the board |
+| server → room | `{"type":"presence:joined","boardId","user"}` | Another user starts viewing the board |
+| server → room | `{"type":"presence:left","boardId","user"}` | A user stops viewing the board or disconnects |
+| server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE` or `BOARD_FORBIDDEN` |
+
+Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`). Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
+
+On the frontend, `frontend/lib/useBoardSocket.ts` opens the connection from the board page, subscribes after `ready` and keeps the presence list, which `BoardPresence` shows above the columns. To check it, open the same board in a normal window and in a private window logged in as another member of the organization: each one sees the other, and closing one window removes that user from the other's list.
+
+Changes to lists and cards are published to the board's room as soon as they are saved. The lists and cards services publish them through a small `BoardEventPublisher` interface (`src/ws/boardEvents.ts`) that `BoardRooms` implements, so every route that changes a list or a card (including the public API) sends the event, and nothing is published when a request is rejected.
+
+| Event | Sent when | Payload |
+| --- | --- | --- |
+| `list:created` | A list is created | `list` |
+| `list:updated` | A list is renamed, or once per list after a reorder | `list` |
+| `list:deleted` | A list is archived | `listId` |
+| `card:created` | A card is created | `card` |
+| `card:updated` | A card is edited | `card` |
+| `card:moved` | A card is moved to another list | `card`, `fromListId` |
+| `card:deleted` | A card is archived, or moved to a list of another board | `cardId`, `listId` |
+
+Every event also carries `boardId`. On the board page, `frontend/components/board/applyBoardEvent.ts` applies each event to the columns idempotently: cards and lists are always looked up by id, so the user who made the change (who gets it from the REST response and from the WebSocket) does not see it twice. To check it, open the same board in two windows with two members and create, edit, move and delete cards and lists in one of them.
+
+Moving or creating cards uses a single database transaction with a per-list advisory lock, and `@@unique([listId, position])` with retries as a safety net, so concurrent moves never produce duplicate positions. `npm run test:cards:integration` checks it against a temporary PostgreSQL container: it moves several cards to the same list at once and verifies that every position is unique and that each move publishes its event.
+
+#### Real-time resilience
+
+Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to sleep. The board page recovers on its own:
+
+- **Reconnection:** when the socket closes, `useBoardSocket` retries with exponential backoff (1 s, 2 s, 4 s ... up to 30 s). Each delay is multiplied by a random factor between 0.5 and 1 (jitter), so clients do not all reconnect at the same moment after a restart. The counter goes back to 1 s once a connection opens. While it retries, `BoardPresence` shows that the real-time connection is down.
+- **No retry without a session:** a close with code `4401` is not retried, because the session will not come back by itself. Leaving the board closes the socket with `1000` and cancels any pending retry.
+- **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:state`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline: from the subscription on, changes arrive over the WebSocket, and earlier ones are in the refetch. Anything received both ways is applied idempotently, so nothing is duplicated.
+- **Server cleanup:** a socket is removed from every board room as soon as its `close` event fires, and the other members get `presence:left` within milliseconds. This covers closing or reloading a tab, the browser crashing, and the proxy losing the connection. A connection that dies silently (no TCP close, for example a suspended laptop) only fires `close` once the heartbeat below detects it, so it is removed after 60 to 90 seconds.
+
+To check it, open a board and restart the backend with `docker compose restart fastify`: the page shows that it is reconnecting, comes back on its own, and DevTools → Network shows a new `/ws` and the REST requests of the refetch. To check the resync, open the same board in two windows, set one of them offline in DevTools for a few seconds while creating a card in the other one, and then go back online: the card appears after the reconnection.
+
+#### Keepalive and graceful shutdown
+
+- **Heartbeat:** `src/ws/heartbeat.ts` sends a ping frame to every connected socket every 30 seconds. Browsers answer with a pong automatically, and the server stores the time of the last one in `lastPongAt`. A socket with no pong for more than 60 seconds is terminated, and its `close` event removes it from the board rooms like any other close. A healthy client that misses one pong still gets the next round, so only two lost rounds in a row cut it.
+- **Shutdown:** `app.close()` runs the `preClose` hook of `@fastify/websocket` in `src/ws/registerWebSocket.ts`. It stops the heartbeat, sends a close frame with code `1001` ("Server shutting down") to every open socket, waits for the clients to answer (5 seconds at most), terminates whatever is left and closes the WebSocket server. Then the other `onClose` hooks run, such as the Prisma disconnect. The board page sees `1001` as a normal reason to reconnect.
+- **Signals:** `src/server.ts` calls `app.close()` on `SIGTERM` (sent by `docker compose stop` and `down`) and on `SIGINT` (Ctrl+C), then exits with code 0. Without it, Node runs as PID 1 in the container and ignores `SIGTERM`, so Docker waited 10 seconds and killed it with `SIGKILL`.
+
+`docker compose down` stops `nextjs` before `fastify`, so in that case the browser sees the proxy closing the connection rather than `1001`. To check it, open a board with DevTools → Network → WS and run `time docker compose stop fastify`: it takes about a second instead of ten, `docker compose logs fastify` shows `shutting down`, and the page starts reconnecting. An idle board stays connected for minutes, which shows that the pongs arrive.
 
 ### Backend development without Docker (optional)
 
@@ -815,6 +881,7 @@ Install backend dependencies with `npm ci`. Use a Node.js version supported by V
 | `npm run test:integration` | HTTP integration tests using in-memory repositories; PostgreSQL tests are excluded. |
 | `npm run test:rbac` | The in-memory RBAC route suite. |
 | `npm run test:2fa:integration` | 2FA lifecycle with a temporary PostgreSQL container on a randomly assigned localhost port. |
+| `npm run test:cards:integration` | Concurrent card creation and moves, and their WebSocket events, with a temporary PostgreSQL container on a randomly assigned localhost port. |
 | `npm run test:rbac:integration` | RBAC with a temporary Compose stack and PostgreSQL; the test image uses Node 22 and does not download a browser. |
 | `npm run test:coverage` | Unit coverage. |
 | `npm run test:integration:coverage` | Coverage for the in-memory HTTP integration suite. |
