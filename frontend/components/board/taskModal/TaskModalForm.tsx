@@ -8,6 +8,7 @@ import TaskDescriptionField from './TaskDescriptionField';
 import TaskPropertiesPanel from './TaskPropertiesPanel';
 import AssigneeSelector from './AssigneeSelector';
 import TaskModalFooter from './TaskModalFooter';
+import TaskComments from './TaskComments';
 
 interface TaskFormData {
   title: string;
@@ -24,6 +25,8 @@ interface TaskModalFormProps {
   currentColumnId: string;
   columns: BoardColumn[];
   users: User[];
+  /** Escritura en el board (comments, etc.). Default true. */
+  canWrite?: boolean;
   formData: TaskFormData;
   titleError?: string | null;
   saveError?: string | null;
@@ -49,6 +52,7 @@ export default function TaskModalForm({
   currentColumnId,
   columns,
   users,
+  canWrite = true,
   formData,
   titleError,
   saveError,
@@ -91,6 +95,8 @@ export default function TaskModalForm({
         assignedUserIds={formData.assignedUserIds}
         onToggleUser={onToggleUser}
       />
+
+      <TaskComments cardId={task.id} canWrite={canWrite} />
 
       {saveError && <p role="alert" className="text-sm text-error">{saveError}</p>}
 

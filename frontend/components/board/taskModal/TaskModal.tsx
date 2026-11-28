@@ -15,6 +15,7 @@ interface TaskModalProps {
   currentColumnId: string;
   columns: BoardColumn[];
   users: User[];
+  canWrite?: boolean;
   onClose: () => void;
   onSave: (updatedTask: TaskItem, newColumnId: string) => Promise<void>;
   onDelete: (taskId: string, columnId: string) => void;
@@ -30,6 +31,7 @@ export default function TaskModal({
   currentColumnId,
   columns,
   users,
+  canWrite = true,
   onClose,
   onSave,
   onDelete,
@@ -69,6 +71,7 @@ export default function TaskModal({
           currentColumnId={currentColumnId}
           columns={columns}
           users={users}
+          canWrite={canWrite}
           formData={formData}
           titleError={titleError}
           saveError={saveError}

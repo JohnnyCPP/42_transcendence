@@ -141,6 +141,7 @@ export default function KanbanBoard({
           currentColumnId={selectedColumnId}
           columns={columns}
           users={mockUsers}
+          canWrite={canWrite}
           onClose={() => setSelectedTask(null)}
           onSave={handleSaveTask}
           onDelete={handleDeleteTask}
