@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import WebSocket from "ws";
 import { buildApp } from "../../src/app.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
@@ -126,6 +127,14 @@ describe("websocket", () => {
 		client.ws.send(JSON.stringify({ type: "dance" }));
 		expect(await client.next()).toMatchObject({ type: "error", code: "INVALID_MESSAGE" });
 		client.ws.terminate();
+	});
+
+	it("closes with 1009 when a message is larger than 64 KiB", async () => {
+		const	client = await connect(app, ownerCookie);
+
+		await client.next((m) => m.type === "ready");
+		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: "x".repeat(64 * 1024) }));
+		expect((await client.closed()).code).toBe(1009);
 	});
 
 	it("announces presence:joined and presence:left to the room", async () => {
@@ -300,5 +309,29 @@ describe("websocket", () => {
 		reconnected.ws.terminate();
 		for (const watcher of watchers)
 			watcher.ws.terminate();
+	});
+});
+
+// Story 5.5: apagado limpio. Usa su propia app porque la cierra, y un servidor
+// real escuchando: los clientes de injectWS no devuelven el frame de cierre.
+describe("websocket shutdown", () => {
+	it("closes every socket with 1001 on app.close() and finishes quickly", async () => {
+		const	cookieName = process.env.SESSION_COOKIE_NAME ?? "sid";
+		const	app = await buildApp();
+		const	address = await app.listen({ host: "127.0.0.1", port: 0 });
+		const	user = await app.testContext.usersService.createUser({ username: "ws-shutdown" });
+		const	cookie = `${cookieName}=${(await app.testContext.sessionsService.createSession({ userId: user.id })).token}`;
+		const	clients = await Promise.all([0, 1].map(() => new Promise<WebSocket>((resolve) => {
+			const	ws = new WebSocket(`${address.replace("http", "ws")}/ws`, { headers: { cookie } });
+
+			ws.once("message", () => resolve(ws));
+		})));
+		const	closed = clients.map((ws) => new Promise((resolve) => ws.once("close", (code, reason) => resolve({ code, reason: reason.toString() }))));
+
+		const	startedAt = Date.now();
+		await app.close();
+		expect(Date.now() - startedAt).toBeLessThan(1000);
+		expect(await Promise.all(closed)).toEqual(Array(2).fill({ code: 1001, reason: "Server shutting down" }));
+		expect(app.testContext.boardRooms.sockets.size).toBe(0);
 	});
 });

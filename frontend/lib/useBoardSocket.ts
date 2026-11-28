@@ -96,6 +96,9 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
           return;
         case 'error':
           console.warn('[ws]', message.code, message.message);
+          // Sin acceso al tablero (por ejemplo, te sacaron de la organización):
+          // no hay presencia que mostrar ni tiene sentido seguir "conectando".
+          if (message.code === 'BOARD_FORBIDDEN' && message.boardId === boardId) setStatus('unauthorized');
           return;
         default:
           // Eventos de listas y tarjetas; se ignoran los de otro tablero.

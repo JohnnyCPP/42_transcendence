@@ -46,8 +46,14 @@ wsProxy.on('error', (error, req, socket) => {
   socket.destroy();
 });
 
+// Conexiones WebSocket abiertas: server.close() no las cierra y esperaría
+// a que terminen solas, así que se cortan a mano al apagar.
+const wsSockets = new Set();
+
 server.on('upgrade', (req, socket, head) => {
   if (req.url === '/ws' || req.url.startsWith('/ws?')) {
+    wsSockets.add(socket);
+    socket.once('close', () => wsSockets.delete(socket));
     wsProxy.ws(req, socket, head);
     return;
   }
@@ -59,5 +65,9 @@ server.listen(port, host, () => {
 });
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => server.close(() => process.exit(0)));
+  process.on(signal, () => {
+    server.close(() => process.exit(0));
+    // El navegador lo ve como un corte y reconecta solo (useBoardSocket).
+    for (const socket of wsSockets) socket.destroy();
+  });
 }
