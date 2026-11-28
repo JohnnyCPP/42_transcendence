@@ -6,7 +6,7 @@
  * presence:joined con su primer socket y presence:left cuando se va el último.
  *
  * Además guarda todos los sockets conectados (estén o no en una sala), que el
- * heartbeat de la Story 5.5 recorrerá para detectar conexiones muertas.
+ * heartbeat (heartbeat.ts) recorre para detectar conexiones muertas.
  *
  * Implementa BoardEventPublisher: los servicios publican aquí los cambios de
  * listas y tarjetas y llegan a todos los suscritos al tablero.

@@ -129,6 +129,14 @@ describe("websocket", () => {
 		client.ws.terminate();
 	});
 
+	it("closes with 1009 when a message is larger than 64 KiB", async () => {
+		const	client = await connect(app, ownerCookie);
+
+		await client.next((m) => m.type === "ready");
+		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: "x".repeat(64 * 1024) }));
+		expect((await client.closed()).code).toBe(1009);
+	});
+
 	it("announces presence:joined and presence:left to the room", async () => {
 		const	first = await connect(app, ownerCookie);
 		const	second = await connect(app, memberCookie);

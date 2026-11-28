@@ -52,10 +52,11 @@
 │   │   ├── twoFactor
 │   │   └── users
 │   ├── server.ts
-│   └── shared
-│       ├── crypto
-│       ├── errors
-│       └── http
+│   ├── shared
+│   │   ├── crypto
+│   │   ├── errors
+│   │   └── http
+│   └── ws
 ├── test
 │   ├── integration
 │   └── smoke
@@ -210,7 +211,7 @@ A new certificate is generated every time the `nextjs` image is rebuilt, so impo
 
 #### WebSockets
 
-Next.js rewrites only handle normal HTTP requests, so `server.mjs` listens for the HTTP `upgrade` event and forwards connections to `/ws` (and `/ws?...`) to `${INTERNAL_API_URL}/ws` with [`http-proxy`](https://github.com/http-party/node-http-proxy). The browser opens `wss://localhost/ws`: TLS ends in the `nextjs` container and the connection continues as plain `ws://fastify:3000/ws` inside the Compose network. Cookies are forwarded with the handshake. Upgrades to any other path are closed, and a proxy error closes only that connection without stopping the server.
+Next.js rewrites only handle normal HTTP requests, so `server.mjs` listens for the HTTP `upgrade` event and forwards connections to `/ws` (and `/ws?...`) to `${INTERNAL_API_URL}/ws` with [`http-proxy`](https://github.com/http-party/node-http-proxy). The browser opens `wss://localhost/ws`: TLS ends in the `nextjs` container and the connection continues as plain `ws://fastify:3000/ws` inside the Compose network. Cookies are forwarded with the handshake. Upgrades to any other path are closed, and a proxy error closes only that connection without stopping the server. On `SIGTERM` or `SIGINT`, `server.mjs` also destroys the open WebSocket connections, because `server.close()` would otherwise wait for them and Docker would kill the container after 10 seconds; the board page then reconnects on its own.
 
 On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...}}`. To check it, log in at `https://localhost` and run in the browser console:
 
@@ -222,7 +223,7 @@ ws.onclose = (event) => console.log('closed', event.code, event.reason);
 
 In a private window without logging in, the same code prints `closed 4401 Unauthorized`.
 
-Messages are JSON objects with a `type` field. Client messages are validated with zod (`src/ws/types.ts`); an invalid message gets an `error` reply but does not close the connection.
+Messages are JSON objects with a `type` field. Client messages are validated with zod (`src/ws/types.ts`); an invalid message gets an `error` reply but does not close the connection. Messages larger than 64 KiB close the connection with code `1009`.
 
 | Direction | Message | When |
 | --- | --- | --- |
@@ -233,7 +234,7 @@ Messages are JSON objects with a `type` field. Client messages are validated wit
 | server → room | `{"type":"presence:left","boardId","user"}` | A user stops viewing the board or disconnects |
 | server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE` or `BOARD_FORBIDDEN` |
 
-Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`).
+Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`). Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
 
 On the frontend, `frontend/lib/useBoardSocket.ts` opens the connection from the board page, subscribes after `ready` and keeps the presence list, which `BoardPresence` shows above the columns. To check it, open the same board in a normal window and in a private window logged in as another member of the organization: each one sees the other, and closing one window removes that user from the other's list.
 
@@ -270,7 +271,7 @@ To check it, open a board and restart the backend with `docker compose restart f
 - **Shutdown:** `app.close()` runs the `preClose` hook of `@fastify/websocket` in `src/ws/registerWebSocket.ts`. It stops the heartbeat, sends a close frame with code `1001` ("Server shutting down") to every open socket, waits for the clients to answer (5 seconds at most), terminates whatever is left and closes the WebSocket server. Then the other `onClose` hooks run, such as the Prisma disconnect. The board page sees `1001` as a normal reason to reconnect.
 - **Signals:** `src/server.ts` calls `app.close()` on `SIGTERM` (sent by `docker compose stop` and `down`) and on `SIGINT` (Ctrl+C), then exits with code 0. Without it, Node runs as PID 1 in the container and ignores `SIGTERM`, so Docker waited 10 seconds and killed it with `SIGKILL`.
 
-To check it, open a board with DevTools → Network → WS and run `time docker compose stop fastify`: it takes about a second instead of ten, `docker compose logs fastify` shows `shutting down`, and the page starts reconnecting. An idle board stays connected for minutes, which shows that the pongs arrive.
+`docker compose down` stops `nextjs` before `fastify`, so in that case the browser sees the proxy closing the connection rather than `1001`. To check it, open a board with DevTools → Network → WS and run `time docker compose stop fastify`: it takes about a second instead of ten, `docker compose logs fastify` shows `shutting down`, and the page starts reconnecting. An idle board stays connected for minutes, which shows that the pongs arrive.
 
 ### Backend development without Docker (optional)
 

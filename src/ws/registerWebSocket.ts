@@ -18,6 +18,9 @@ import type { Services } from "../bootstrap/createServices.js";
 
 // Docker manda SIGKILL a los 10 s de SIGTERM: 5 s de espera deja margen.
 const	SHUTDOWN_TIMEOUT_MS = 5_000;
+// Los mensajes del cliente ocupan unos bytes; ws acepta hasta 100 MiB por
+// defecto. Un mensaje más grande cierra el socket con 1009.
+const	MAX_MESSAGE_BYTES = 64 * 1024;
 
 export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 											  services: Services,
@@ -27,6 +30,7 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 
 	// Se ejecuta dentro de app.close(), antes de dejar de aceptar conexiones.
 	await fastifyInstance.register(websocket, {
+		options: { maxPayload: MAX_MESSAGE_BYTES },
 		preClose: async () => {
 			const	clients = [...fastifyInstance.websocketServer.clients];
 			const	closing = clients
