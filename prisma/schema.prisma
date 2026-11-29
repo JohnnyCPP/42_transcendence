@@ -186,8 +186,8 @@ model BoardList {
   updatedAt  DateTime  @updatedAt @map("updated_at")
   archivedAt DateTime? @map("archived_at")
 
-  // Le dice a la base de datos que la combinacion de boardId y position debe ser unica.
-  @@unique([boardId, position])
+  // La migración mantiene un índice único parcial para las listas activas.
+  // Prisma no representa índices parciales; las listas archivadas pueden compartir posición.
   @@index([boardId])
   @@map("board_lists")
 }
