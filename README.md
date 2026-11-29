@@ -581,9 +581,9 @@ The Module column maps each feature to the module it validates. Every module cla
   - `UM-2FA`: User Management: 2FA (Minor)
   - `UM-STD`: User Management: standard user management (Major, bonus)
   - `WEB-DESIGN`: Web: custom-made design system (Minor, bonus)
-  - `UM-CHAT`: Web: user interaction / chat (Major, bonus)
+  - `WEB-TEST`: Web: testing infrastructure (Major, bonus)
 
-> **Note:** The following modules are not implemented yet: WEB-NOTIF, UM-CHAT
+> **Note:** The following modules are not implemented yet: WEB-NOTIF
 
 ### Infrastructure and delivery
 
@@ -597,6 +597,46 @@ The Module column maps each feature to the module it validates. Every module cla
 | INFRA-6 | Backend framework usage | Fastify plugins, decorators, lifecycle hooks, schema validation, and centralized error handling structure the entire backend. | P, J | `WEB-FW` |
 | INFRA-7 | Frontend framework usage | Next.js App Router, layouts, Server Components, routing, and rewrites structure the entire frontend. | G | `WEB-FW` |
 | INFRA-8 | Prisma ORM | Typed schema, migrations, generated client, and raw queries only where justified (advisory locks). | P, J | `WEB-ORM` |
+
+### Testing infrastructure
+
+TaskFlow's correctness depends on concurrency-sensitive behavior: advisory locks around card positions, WebSocket presence fan-out, TOTP replay protection, and RBAC enforced at both route and service layers. The testing infrastructure is designed to make these properties verifiable, not just smoke-tested.
+
+The suite has multiple layers, each with its own configuration, runtime characteristics, and target:
+
+| Layer | Config | Runtime | Scope |
+|---|---|---|---|
+| Unit | `vitest.config.ts` | In-memory repositories, no I/O | A single service or repository in isolation |
+| Integration (in-memory) | `vitest.config.integration.ts` | Fastify app built in-process, in-memory repositories | Route → Service → Repository, no real DB |
+| Integration (PostgreSQL) | `vitest.config.postgres.ts` | Disposable PostgreSQL container, real migrations | Route → Service → Repository → DB, concurrency and persistence checks |
+| Smoke | `test/smoke/*.sh` | Live stack (Compose) | End-to-end API exercise via `curl` |
+| Disposable stack runners | `test/run-*.integration.mjs` | Isolated Compose project per run | Real containerized deployment, teardown guaranteed |
+
+#### Feature rows
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| TEST-1 | Three-tier test configuration | Unit, in-memory integration, and PostgreSQL integration suites, each with its own Vitest config, scripts, and conventions. | P, J | `WEB-TEST` |
+| TEST-2 | Colocated unit tests | Service-level unit tests live beside the source file they cover, using in-memory repositories as test doubles. | P, J | `WEB-TEST` |
+| TEST-3 | In-memory integration suite | Route-level tests run against a Fastify app built with in-memory repositories — fast feedback without a database. | P, J | `WEB-TEST` |
+| TEST-4 | PostgreSQL-backed integration suite | A subset of tests runs against a real, disposable PostgreSQL container with applied migrations, exercising concurrency, advisory locks, and persistence. | P, R | `WEB-TEST` |
+| TEST-5 | Disposable Compose test runners | `test/run-rbac.integration.mjs`, `run-2fa.integration.mjs`, and `run-cards.integration.mjs` spin up an isolated Compose project, apply migrations, run tests, and tear down. | P, R | `WEB-TEST` |
+| TEST-6 | Concurrency tests | Card moves and creations run in parallel in the PostgreSQL suite to prove that `@@unique(list_id, position)` holds under contention and that every move publishes exactly one WebSocket event. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-7 | RBAC permission matrix tests | Every allowed and forbidden transition in the global, organization, and board role matrices is exercised in both the in-memory and PostgreSQL suites. | P, J | `WEB-TEST`, `UM-RBAC` |
+| TEST-8 | 2FA lifecycle tests | TOTP enrollment, confirmation, replay rejection, recovery-code consumption, and disable/regenerate flows run against a disposable PostgreSQL container. | P, J | `WEB-TEST`, `UM-2FA` |
+| TEST-9 | WebSocket route tests | Subscription, presence join/leave, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-10 | Shell-based smoke suite | `test/smoke/public-api.sh` exercises the public API end-to-end against the live Compose stack, including rate-limit and revocation paths. | J | `WEB-TEST`, `WEB-API` |
+| TEST-11 | Coverage tooling | `@vitest/coverage-v8` is configured for both the unit and in-memory integration suites, producing per-file coverage reports. | J | `WEB-TEST` |
+| TEST-12 | Isolated test data and credentials | Every disposable runner uses test-only credentials and an ephemeral database; the application's primary database is never touched by tests. | R, J | `WEB-TEST` |
+
+#### Justification (Module of Choice)
+
+Testing infrastructure is not listed in the subject's module catalog. It is claimed here under Modules of Choice because the work meets the subject's stated bar: it is substantial, it demonstrates technical complexity, and it is directly relevant to the project's hardest requirements.
+
+- Why we chose it: the subject's mandatory requirements include concurrency safety (multi-user without data corruption) and real-time correctness (WebSocket presence, idempotent event application). These cannot be verified by inspection. A test infrastructure was the only way to demonstrate the guarantees rather than claim them.
+- What technical challenges it addresses: concurrent position assignment with PostgreSQL advisory locks, event publishing under contention, presence across multiple sockets per user, TOTP replay protection, and RBAC enforcement consistency across three scopes. Each of these has a dedicated test that fails visibly if the guarantee breaks.
+- How it adds value: every module claim in the Modules section is backed by at least one test that exercises the feature. The Features List and the Modules section reference these tests, so an evaluator can verify claims mechanically.
+- Why Major: the infrastructure spans multiple layers (unit, in-memory integration, real PostgreSQL, Compose runners, shell smoke tests), uses tooling chosen specifically for this project (`@vitest/coverage-v8`, disposable Compose projects per run, in-memory repositories as test doubles), and required nontrivial design decisions (isolated credentials, guaranteed teardown, test-image pinning). It is not a "we wrote some tests" claim; it is a small testing platform.
 
 ### Authentication
 
@@ -716,10 +756,6 @@ The Module column maps each feature to the module it validates. Every module cla
 | DESIGN-2 | Reusable component library (≥10 components) | A library of typed, accessible, reusable components consumed across the app without modification. | G | `WEB-DESIGN` |
 | DESIGN-3 | Curated icon set | A re-exported, consistently used icon set, with size and color driven by tokens. | G | `WEB-DESIGN` |
 
-### Chat
-
-> **Note:** This module is not implemented yet, and it should be documented or removed.
-
 ### Users and roles
 
 #### Self-service profile
@@ -837,6 +873,25 @@ For a faster check, `npm run test:rbac` runs `test/integration/rbac.routes.test.
 For an isolated example of the three roles, see [the RBAC demo](document/md/rbac-demo.md). Its explicit development-only `npm run seed:demo` command requires a disposable database whose name ends in `_demo` and the confirmation variable `DEMO_SEED_CONFIRM=yes`. The example accounts are `demo_admin` (`admin@example.com`), `demo_moderator` (`moderator@example.com`), and `demo_user` (`user@example.com`); their example-only password is `ChangeMe123456!`. Sign in with the username. Never use these credentials on shared or production data.
 
 `GET /api/v1/organizations/:organizationId/members` provides an organization's member names and roles to its members. Backend authorization remains authoritative.
+
+### Coverage cross-check
+
+This table shows that every claimed module is backed by at least one feature above.
+
+| Module | Points | Backing features |
+|---|---|---|
+| `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
+| `WEB-RT` | 2 | RT-1 through RT-8; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-API` | 2 | API-1 through API-5 |
+| `WEB-ORM` | 1 | INFRA-8 |
+| `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7 |
+| `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
+| `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
+| `UM-2FA` | 1 | 2FA-1 through 2FA-5 |
+| `UM-STD` | 2 (bonus) | AUTH-1 through AUTH-6; USER-1 through USER-7; USER-4; USER-5; SEARCH-1 |
+| `WEB-DESIGN` | 1 (bonus) | DESIGN-1 through DESIGN-3 |
+| `WEB-TEST` | 2 (bonus) | TEST-1 through TEST-12 |
 
 ## Modules
 
