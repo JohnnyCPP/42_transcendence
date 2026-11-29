@@ -13,7 +13,10 @@ export class PrismaUsersRepository implements UsersRepository
   constructor(private readonly prisma: PrismaClient) {}
 
   async setLastSeenAt(id: string, at: Date): Promise<void> {
-    await this.prisma.user.updateMany({ where: { id }, data: { lastSeenAt: at } });
+    await this.prisma.user.updateMany({
+      where: { id, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }] },
+      data: { lastSeenAt: at }
+    });
   }
 
   async getLastSeenAt(id: string): Promise<Date | null> {

@@ -25,7 +25,10 @@ export class InMemoryUsersRepository implements UsersRepository
   private readonly users = new Map<string, User>();
   private readonly lastSeen = new Map<string, Date>();
 
-  async setLastSeenAt(id: string, at: Date): Promise<void> { this.lastSeen.set(id, at); }
+  async setLastSeenAt(id: string, at: Date): Promise<void> {
+    const previous = this.lastSeen.get(id);
+    if (!previous || previous < at) this.lastSeen.set(id, at);
+  }
   async getLastSeenAt(id: string): Promise<Date | null> { return this.lastSeen.get(id) ?? null; }
 
   async create(input: CreateUserInput): Promise<User>

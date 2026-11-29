@@ -1,7 +1,7 @@
 import { assertSameListSet } from "./lists.repository.js";
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
 import { notFound } from "../../shared/errors/httpErrors.js";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import type { BoardList, CreateListInput, ReorderListsInput, UpdateListInput } from "./lists.types.js";
 import type { ListsRepository } from "./lists.repository.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
@@ -162,18 +162,17 @@ export	class	PrismaListsRepository	implements	ListsRepository
 
 	async	update(input: UpdateListInput): Promise<BoardList>
 	{
-		let	row;
-
-		row = await this.prisma.boardList.update({
-
-			where: {
-				id: input.listId
-			},
-			data: {
-				name: input.name?.trim()
-			}
-		});
-		return mapList(row);
+		try {
+			const row = await this.prisma.boardList.update({
+				where: { id: input.listId, archivedAt: null },
+				data: { name: input.name?.trim() }
+			});
+			return mapList(row);
+		} catch (error) {
+			if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025")
+				throw notFound("List not found", "LIST_NOT_FOUND");
+			throw error;
+		}
 	}
 
 	// uses negative positions to avoid collisions with the pk
@@ -200,7 +199,8 @@ export	class	PrismaListsRepository	implements	ListsRepository
 				}
 			});
 			assertSameListSet(current.map((list) => list.id), input.listIds);
-			for ([index, id] of input.listIds.entries())
+			// Match the row-lock order used by card moves. Final positions still follow the request.
+			for ([index, id] of [...input.listIds].sort().entries())
 			{
 				await tx.boardList.update({
 					where: {
