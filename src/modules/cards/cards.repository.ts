@@ -1,4 +1,5 @@
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
+import { conflict, notFound } from "../../shared/errors/httpErrors.js";
 import { paginateArray } from "../../shared/pagination.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
 import type { Card, CreateCardInput, MoveCardInput, UpdateCardInput } from "./cards.types.js";
@@ -13,11 +14,11 @@ export	interface	CardsRepository
 
 	findById(cardId: string): Promise<Card | null>;
 
-	update(input: UpdateCardInput): Promise<Card>;
+	update(input: UpdateCardInput, expectedListId: string): Promise<Card>;
 
-	move(input: MoveCardInput): Promise<Card>;
+	move(input: MoveCardInput, expectedListId: string): Promise<Card>;
 
-	archive(cardId: string): Promise<Card>;
+	archive(cardId: string, expectedListId: string): Promise<Card>;
 }
 
 export	class	InMemoryCardsRepository	implements	CardsRepository
@@ -71,13 +72,13 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		return card;
 	}
 
-	async	update(input: UpdateCardInput): Promise<Card>
+	async	update(input: UpdateCardInput, expectedListId: string): Promise<Card>
 	{
 		let	card;
 
 		card = this.cards.get(input.cardId);
-		if (!card || card.archivedAt)
-			throw new Error("Card not found");
+		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
+		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 		card.title = input.title?.trim() ?? card.title;
 		card.priority = input.priority ?? card.priority;
 		card.description = input.description === undefined ? card.description : input.description?.trim() || null;
@@ -86,14 +87,14 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		return card;
 	}
 
-	async	move(input: MoveCardInput): Promise<Card>
+	async	move(input: MoveCardInput, expectedListId: string): Promise<Card>
 	{
 		let	card;
 		let	targetCards;
 
 		card = this.cards.get(input.cardId);
-		if (!card || card.archivedAt)
-			throw new Error("Card not found");
+		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
+		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 		targetCards = this.getActiveCards(input.targetListId);
 		card.listId = input.targetListId;
 		card.position = targetCards.length ? Math.max(...targetCards.map((item) => item.position)) + 1000 : 1000;
@@ -101,13 +102,13 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		return card;
 	}
 
-	async	archive(cardId: string): Promise<Card>
+	async	archive(cardId: string, expectedListId: string): Promise<Card>
 	{
 		let	card;
 
 		card = this.cards.get(cardId);
-		if (!card || card.archivedAt)
-			throw new Error("Card not found");
+		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
+		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 		card.archivedAt = new Date();
 		card.updatedAt = new Date();
 		return card;

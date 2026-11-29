@@ -1,5 +1,6 @@
 import { assertSameListSet } from "./lists.repository.js";
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
+import { notFound } from "../../shared/errors/httpErrors.js";
 import { PrismaClient } from "@prisma/client";
 import type { BoardList, CreateListInput, ReorderListsInput, UpdateListInput } from "./lists.types.js";
 import type { ListsRepository } from "./lists.repository.js";
@@ -234,15 +235,21 @@ export	class	PrismaListsRepository	implements	ListsRepository
 		}));
 	}
 
-	async	archive(listId: string): Promise<BoardList>
+	async	archive(listId: string, boardId: string): Promise<BoardList>
 	{
-		let	row;
-
-		row = await this.prisma.boardList.update({
-			where: { id: listId },
-			data: { archivedAt: new Date() }
-		});
-		return mapList(row);
+		return retryPositions(async () => this.prisma.$transaction(async (tx) => {
+			await tx.$queryRaw`
+				select 1 as locked
+				from (select pg_advisory_xact_lock(hashtext(${`list-position:${boardId}`}))) acquired
+			`;
+			const result = await tx.boardList.updateMany({
+				where: { id: listId, boardId, archivedAt: null },
+				data: { archivedAt: new Date() }
+			});
+			if (result.count === 0) throw notFound("List not found", "LIST_NOT_FOUND");
+			const row = await tx.boardList.findUniqueOrThrow({ where: { id: listId } });
+			return mapList(row);
+		}));
 	}
 }
 

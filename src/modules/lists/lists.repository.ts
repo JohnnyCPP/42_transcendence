@@ -18,7 +18,7 @@ export	interface	ListsRepository
 
 	reorder(input: ReorderListsInput): Promise<BoardList[]>;
 
-	archive(listId: string): Promise<BoardList>;
+	archive(listId: string, boardId: string): Promise<BoardList>;
 }
 
 export	class	InMemoryListsRepository	implements	ListsRepository
@@ -101,12 +101,12 @@ export	class	InMemoryListsRepository	implements	ListsRepository
 		return this.getActiveLists(input.boardId);
 	}
 
-	async	archive(listId: string): Promise<BoardList>
+	async	archive(listId: string, boardId: string): Promise<BoardList>
 	{
 		let	list;
 
 		list = this.lists.get(listId);
-		if (!list || list.archivedAt)
+		if (!list || list.boardId !== boardId || list.archivedAt)
 			throw new Error("List not found");
 		list.archivedAt = new Date();
 		list.updatedAt = new Date();
