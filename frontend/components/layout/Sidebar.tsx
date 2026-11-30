@@ -32,6 +32,7 @@ function SidebarLogo({ organizationName }: { organizationName?: string | null })
  *
  * - `/workspace` → switcher de organization (UI: “Workspace”)
  * - `/boards` → listado de tableros (boards del workspace activo)
+ * - `/people` → amigos / búsqueda (épica 13; mock hasta BE)
  * - `/users` → gestión de usuarios (solo si `canReadUsers`)
  * - Seguridad de cuenta: bocadillo de perfil → `/settings` (no en el sidebar)
  */
@@ -45,6 +46,8 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }: SidebarProps) {
     pathname === '/workspace' || pathname.startsWith('/workspace/');
   const isBoardsActive =
     pathname === '/boards' || pathname.startsWith('/boards/');
+  const isPeopleActive =
+    pathname === '/people' || pathname.startsWith('/people/');
 
   return (
     <>
@@ -91,6 +94,16 @@ export default function Sidebar({ isOpenMobile, onCloseMobile }: SidebarProps) {
             active={isBoardsActive}
             fill={isBoardsActive}
           />
+
+          <NavItem
+            href="/people"
+            onClick={onCloseMobile}
+            icon="diversity_3"
+            label="Personas"
+            active={isPeopleActive}
+            fill={isPeopleActive}
+          />
+
           {canReadUsers && (
             <NavItem
               href="/users"

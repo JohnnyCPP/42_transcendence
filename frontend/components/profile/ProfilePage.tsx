@@ -21,22 +21,32 @@ const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
 };
 
-function ProfileHeader() {
+function ProfileHeader({ isEditing }: { isEditing: boolean }) {
   return (
     <section className="space-y-2">
       <p className={uiStyles.pageKicker}>Cuenta</p>
       <h1 className={uiStyles.pageTitle}>Mi perfil</h1>
       <p className={`max-w-2xl ${uiStyles.pageLead}`}>
-        Consulta tus datos de cuenta y actualiza el nombre visible o el correo.
-        El username no se puede cambiar desde aquí.
+        {isEditing
+          ? 'Actualiza el nombre visible o el correo. El username no se puede cambiar desde aquí.'
+          : 'Consulta tus datos de cuenta. Puedes editarlos o gestionar amigos desde Personas.'}
       </p>
-      <Link
-        href="/settings"
-        className={buttonClassName({ variant: 'ghost', size: 'sm' })}
-      >
-        <Icon name="security" size="sm" />
-        Ir a ajustes de seguridad
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        <Link
+          href="/people"
+          className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+        >
+          <Icon name="group" size="sm" />
+          Personas
+        </Link>
+        <Link
+          href="/settings"
+          className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+        >
+          <Icon name="security" size="sm" />
+          Ir a ajustes de seguridad
+        </Link>
+      </div>
     </section>
   );
 }
@@ -72,23 +82,64 @@ function ProfileAvatar({ user }: { user: AuthUser }) {
           @{user.username}
         </p>
         {roleLabel && (
-          <p className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
-            Rol: {roleLabel}
-          </p>
+          <p className="text-xs text-on-surface-variant">Rol: {roleLabel}</p>
         )}
       </div>
     </div>
   );
 }
 
-interface ProfileFormProps {
-  form: ReturnType<typeof useProfileForm>;
+/**
+ * Vista de solo lectura del perfil propio.
+ */
+function ProfileView({
+  user,
+  onEdit,
+}: {
+  user: AuthUser;
+  onEdit: () => void;
+}) {
+  return (
+    <section className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}>
+      <ProfileAvatar user={user} />
+
+      <div className="space-y-3">
+        <div>
+          <p className={uiStyles.formLabel}>Username</p>
+          <p className="text-sm text-on-surface">@{user.username}</p>
+        </div>
+        <div>
+          <p className={uiStyles.formLabel}>Nombre visible</p>
+          <p className="text-sm text-on-surface">{user.name?.trim() || '—'}</p>
+        </div>
+        <div>
+          <p className={uiStyles.formLabel}>Correo</p>
+          <p className="text-sm text-on-surface">{user.email?.trim() || '—'}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 pt-2">
+        <Button type="button" variant="primary" onClick={onEdit} className="gap-2">
+          <Icon name="edit" size="sm" />
+          Editar perfil
+        </Button>
+      </div>
+    </section>
+  );
 }
 
+type ProfileFormState = ReturnType<typeof useProfileForm>;
+
 /**
- * Formulario de perfil: avatar + rol, username solo lectura, displayName / email.
+ * Formulario de edición: username solo lectura, displayName / email.
  */
-export function ProfileForm({ form }: ProfileFormProps) {
+function ProfileForm({
+  form,
+  onCancel,
+}: {
+  form: ProfileFormState;
+  onCancel: () => void;
+}) {
   if (!form.user) {
     return (
       <p className="text-sm text-on-surface-variant">
@@ -151,6 +202,14 @@ export function ProfileForm({ form }: ProfileFormProps) {
           )}
           {form.isSaving ? 'Guardando…' : 'Guardar cambios'}
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={form.isSaving}
+          onClick={onCancel}
+        >
+          Cancelar
+        </Button>
       </div>
     </form>
   );
@@ -159,18 +218,27 @@ export function ProfileForm({ form }: ProfileFormProps) {
 /**
  * Página de perfil del usuario autenticado (`/profile`).
  *
- * Persistencia: `PATCH /me` (contrato FE; BE self-service pendiente).
+ * Modos: vista (default) y edición. Persistencia: `PATCH /me` (BE pendiente).
  */
 export function ProfilePage() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
   const form = useProfileForm();
 
   return (
     <ProtectedRoute>
       <AppShell searchQuery={searchQuery} onSearchChange={setSearchQuery}>
         <div className={`${uiStyles.pageContent} space-y-8`}>
-          <ProfileHeader />
-          <ProfileForm form={form} />
+          <ProfileHeader isEditing={isEditing} />
+          {!form.user ? (
+            <p className="text-sm text-on-surface-variant">
+              Cargando datos de la sesión…
+            </p>
+          ) : isEditing ? (
+            <ProfileForm form={form} onCancel={() => setIsEditing(false)} />
+          ) : (
+            <ProfileView user={form.user} onEdit={() => setIsEditing(true)} />
+          )}
         </div>
       </AppShell>
     </ProtectedRoute>
