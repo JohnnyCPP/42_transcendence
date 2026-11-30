@@ -5,7 +5,10 @@ import { z } from "zod";
 import type { WebSocket } from "@fastify/websocket";
 import type { User } from "../modules/users/users.types.js";
 
-export	type	PublicProfile = Pick<User, "id" | "username" | "displayName">;
+export	type	PublicProfile = Pick<User, "id" | "username" | "displayName" | "avatarUrl">;
+
+// Un usuario presente en un tablero: su perfil público y desde cuándo está.
+export	type	PresenceUser = PublicProfile & { joinedAt: string };
 
 export	type	WsAuth = {
 	user: User;
@@ -36,5 +39,5 @@ export	type	ClientMessage = z.infer<typeof clientMessageSchema>;
 
 export	function	toPublicProfile(user: User): PublicProfile
 {
-	return { id: user.id, username: user.username, displayName: user.displayName };
+	return { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl };
 }

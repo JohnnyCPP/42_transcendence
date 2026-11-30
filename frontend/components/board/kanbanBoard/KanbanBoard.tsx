@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { mockUsers } from '@/data/mockBoardData';
 import { BoardColumn, BoardFilters } from '@/types/board';
 import { EmptyState, Icon, TextInputDialog } from '@/components/ui';
@@ -11,7 +11,7 @@ import { useKanbanHandlers } from './useKanbanHandlers';
 import { useBoardSocket } from '@/lib/useBoardSocket';
 import { applyBoardEvent, mergeRefetchedColumns } from '../applyBoardEvent';
 import { getBoardColumns } from '../boardApi';
-import BoardPresence from '../boardPresence/BoardPresence';
+import type { BoardPresenceState } from '../boardPresence/BoardPresence';
 
 // Props del tablero Kanban.
 interface KanbanBoardProps {
@@ -21,6 +21,8 @@ interface KanbanBoardProps {
   initialColumns: BoardColumn[];
   searchQuery: string;
   filters: BoardFilters;
+  /** Quién está viendo el tablero; la página lo pinta en la cabecera. */
+  onPresenceChange?: (presence: BoardPresenceState) => void;
 }
 
 /**
@@ -37,6 +39,7 @@ export default function KanbanBoard({
   initialColumns,
   searchQuery,
   filters,
+  onPresenceChange,
 }: KanbanBoardProps) {
   const [isAddColumnDialogOpen, setIsAddColumnDialogOpen] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
@@ -64,6 +67,10 @@ export default function KanbanBoard({
         .catch((error) => console.warn('[ws] board refetch failed', error));
     },
   });
+
+  useEffect(() => {
+    onPresenceChange?.({ users: presentUsers, status: socketStatus });
+  }, [onPresenceChange, presentUsers, socketStatus]);
 
   // Acciones de interacción del tablero (create list/card ya van al API).
   const {
@@ -115,77 +122,74 @@ export default function KanbanBoard({
   };
 
   return (
-    <>
-      <BoardPresence users={presentUsers} status={socketStatus} />
-      <div className="kanban-board flex-1">
-        {!hasVisibleTasks && hasSearchQuery && (
-          <EmptyState
-            icon="search_off"
-            title="No se encontraron tareas"
-            description="Prueba con otra búsqueda o crea una nueva tarea desde el tablero."
-            className="w-80 min-w-80 shrink-0 rounded-xl p-6 text-on-surface-variant"
-            titleClassName="mt-3 text-base font-semibold text-on-surface"
-          />
-        )}
-
-        {/* Una columna por cada estado visible después del filtrado. */}
-        {filteredColumns.map((column) => (
-          <KanbanColumn
-            canWrite={canWrite}
-            key={column.id}
-            column={column}
-            onAddTask={handleAddTask}
-            onTaskClick={handleTaskClick}
-            onDuplicateTask={handleDuplicateTask}
-            onDeleteTask={handleDeleteTask}
-            onRenameColumn={handleRenameColumn}
-            onDeleteColumn={handleDeleteColumn}
-          />
-        ))}
-
-        {/* Acción para crear una nueva lista/columna. */}
-        {canWrite && <button
-          onClick={handleOpenAddColumnDialog}
-          className="w-70 min-w-70 flex items-center gap-2 p-3 text-on-surface bg-surface-container hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors h-fit text-[14px] font-medium cursor-pointer shrink-0"
-        >
-          <Icon name="add" size="lg" />
-          Añadir otra columna
-        </button>}
-
-        {/* Modal de detalle y edición de tarea. */}
-        {selectedTask && (
-          <TaskModal
-            task={selectedTask}
-            currentColumnId={selectedColumnId}
-            columns={columns}
-            users={mockUsers}
-            onClose={() => setSelectedTask(null)}
-            onSave={handleSaveTask}
-            onDelete={handleDeleteTask}
-          />
-        )}
-
-        <TextInputDialog
-          isOpen={isAddColumnDialogOpen}
-          title="Crear nueva lista"
-          description="Añade una nueva columna al tablero actual."
-          label="Nombre de la lista"
-          value={newColumnTitle}
-          error={newColumnError}
-          placeholder="Ej. Review"
-          confirmLabel="Crear lista"
-          onChange={(value) => {
-            if (newColumnError && value.trim()) {
-              setNewColumnError(null);
-            }
-
-            setNewColumnTitle(value);
-          }}
-          onConfirm={handleConfirmAddColumn}
-          onClose={handleCloseAddColumnDialog}
+    <div className="kanban-board flex-1">
+      {!hasVisibleTasks && hasSearchQuery && (
+        <EmptyState
+          icon="search_off"
+          title="No se encontraron tareas"
+          description="Prueba con otra búsqueda o crea una nueva tarea desde el tablero."
+          className="w-80 min-w-80 shrink-0 rounded-xl p-6 text-on-surface-variant"
+          titleClassName="mt-3 text-base font-semibold text-on-surface"
         />
-      </div>
-    </>
+      )}
+
+      {/* Una columna por cada estado visible después del filtrado. */}
+      {filteredColumns.map((column) => (
+        <KanbanColumn
+          canWrite={canWrite}
+          key={column.id}
+          column={column}
+          onAddTask={handleAddTask}
+          onTaskClick={handleTaskClick}
+          onDuplicateTask={handleDuplicateTask}
+          onDeleteTask={handleDeleteTask}
+          onRenameColumn={handleRenameColumn}
+          onDeleteColumn={handleDeleteColumn}
+        />
+      ))}
+
+      {/* Acción para crear una nueva lista/columna. */}
+      {canWrite && <button
+        onClick={handleOpenAddColumnDialog}
+        className="w-70 min-w-70 flex items-center gap-2 p-3 text-on-surface bg-surface-container hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors h-fit text-[14px] font-medium cursor-pointer shrink-0"
+      >
+        <Icon name="add" size="lg" />
+        Añadir otra columna
+      </button>}
+
+      {/* Modal de detalle y edición de tarea. */}
+      {selectedTask && (
+        <TaskModal
+          task={selectedTask}
+          currentColumnId={selectedColumnId}
+          columns={columns}
+          users={mockUsers}
+          onClose={() => setSelectedTask(null)}
+          onSave={handleSaveTask}
+          onDelete={handleDeleteTask}
+        />
+      )}
+
+      <TextInputDialog
+        isOpen={isAddColumnDialogOpen}
+        title="Crear nueva lista"
+        description="Añade una nueva columna al tablero actual."
+        label="Nombre de la lista"
+        value={newColumnTitle}
+        error={newColumnError}
+        placeholder="Ej. Review"
+        confirmLabel="Crear lista"
+        onChange={(value) => {
+          if (newColumnError && value.trim()) {
+            setNewColumnError(null);
+          }
+
+          setNewColumnTitle(value);
+        }}
+        onConfirm={handleConfirmAddColumn}
+        onClose={handleCloseAddColumnDialog}
+      />
+    </div>
   );
 }
 
