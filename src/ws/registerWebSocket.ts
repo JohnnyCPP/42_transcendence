@@ -15,6 +15,7 @@ import type { AuthenticatedSocket } from "./types.js";
 import type { BoardRooms } from "./boardRooms.js";
 import type { FastifyInstance } from "fastify";
 import type { Services } from "../bootstrap/createServices.js";
+import type { PresenceService } from "./presenceService.js";
 
 // Docker manda SIGKILL a los 10 s de SIGTERM: 5 s de espera deja margen.
 const	SHUTDOWN_TIMEOUT_MS = 5_000;
@@ -24,7 +25,7 @@ const	MAX_MESSAGE_BYTES = 64 * 1024;
 
 export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 											  services: Services,
-											  boardRooms: BoardRooms): Promise<void>
+											  boardRooms: BoardRooms, presence: PresenceService): Promise<void>
 {
 	const	stopHeartbeat = startHeartbeat(boardRooms.sockets);
 
@@ -66,8 +67,9 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 			lastPongAt: Date.now()
 		});
 		boardRooms.add(client);
+		presence.connect(client);
 		client.on("pong", () => { client.lastPongAt = Date.now(); });
-		client.on("close", () => boardRooms.remove(client));
+		client.on("close", () => { boardRooms.remove(client); presence.disconnect(client); });
 		client.on("message", (raw) => { void handleMessage(client, raw.toString()); });
 		client.send(JSON.stringify({ type: "ready", user: toPublicProfile(client.user) }));
 	});
@@ -88,6 +90,14 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		parsed = clientMessageSchema.safeParse(json);
 		if (!parsed.success)
 			return sendError(client, "INVALID_MESSAGE", "Unknown or malformed message");
+		if (parsed.data.type === 'subscribe:friends') {
+			presence.subscribe(client);
+			try {
+				const friends = await services.friendsService.listFriends(client.user.id);
+				if (client.readyState === client.OPEN) client.send(JSON.stringify({ type: 'friends:presence:state', users: friends.map(({ id, onlineStatus }) => ({ id, status: onlineStatus })) }));
+			} catch (error) { fastifyInstance.log.error(error, 'Failed to load friend presence'); }
+			return;
+		}
 		if (parsed.data.type === "unsubscribe:board")
 			return boardRooms.leave(parsed.data.boardId, client);
 		try

@@ -13,7 +13,7 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api/v1';
  * - `/me` → `/api/v1/me`
  * - `/api/v1/me` → `/api/v1/me` (no duplica el prefijo)
  */
-function resolveUrl(path: string): string {
+export function resolveApiUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) {
     return path;
   }
@@ -48,7 +48,7 @@ export class ApiError extends Error {
  * - Usa `API_BASE` como prefijo de rutas relativas
  */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(resolveUrl(path), {
+  const response = await fetch(resolveApiUrl(path), {
     ...init,
     credentials: 'include',
     headers: {

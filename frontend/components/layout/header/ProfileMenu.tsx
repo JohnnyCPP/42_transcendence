@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 /**
  * Props del bocadillo de perfil (capa presentacional).
@@ -104,7 +105,6 @@ export function ProfileMenu() {
 
   const displayName = user?.name || user?.username || 'Usuario';
   const username = user?.username;
-  const initial = displayName.charAt(0).toUpperCase();
 
   // Cierra el menú si el clic ocurre fuera del avatar/bocadillo.
   useEffect(() => {
@@ -146,15 +146,7 @@ export function ProfileMenu() {
         aria-expanded={isOpen}
         aria-haspopup="menu"
       >
-        {user?.avatar ? (
-          <img
-            src={user.avatar}
-            alt={`Perfil de ${displayName}`}
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span aria-hidden="true">{initial}</span>
-        )}
+        <UserAvatar username={username ?? ''} displayName={displayName} avatarUrl={user?.avatar} className="h-full w-full text-xs" />
       </button>
 
       {isOpen && (

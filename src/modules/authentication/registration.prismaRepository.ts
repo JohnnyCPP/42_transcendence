@@ -4,6 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { RegistrationInput } from "./registration.repository.js";
 import type { RegistrationRepository } from "./registration.repository.js";
 import type { User } from "../users/users.types.js";
+import { mapUser } from "../users/users.prismaRepository.js";
 
 export	class	PrismaRegistrationRepository	implements	RegistrationRepository
 {
@@ -31,16 +32,7 @@ export	class	PrismaRegistrationRepository	implements	RegistrationRepository
 					}
 				});
 
-				return {
-					id: row.id,
-					username: row.username,
-					email: row.email,
-					displayName: row.displayName,
-					role: row.role as User["role"],
-					status: row.status as User["status"],
-					createdAt: row.createdAt,
-					updatedAt: row.updatedAt
-				};
+				return mapUser(row);
 			});
 		}
 		catch (error)

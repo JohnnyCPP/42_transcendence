@@ -164,7 +164,7 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | `/workspace` | `app/workspace/page.tsx` | Switcher + crear workspace (`useOrg`). **Protegida**. |
 | `/workspace/settings` | `app/workspace/settings/page.tsx` | Hub del workspace activo: editar name/slug, archivar (`DELETE`, owner) + miembros. **Protegida** + `RequireActiveOrg`. |
 | `/settings` | `app/settings/page.tsx` | Seguridad de cuenta (reauth, password, 2FA + QR; `securityApi`). **Protegida**. |
-| `/profile` | `app/profile/page.tsx` | Perfil propio (displayName / email). UI lista; `PATCH /me` pendiente de BE. **Protegida**. |
+| `/profile` | `app/profile/page.tsx` | Perfil propio (displayName, bio y correo). **Protegida**. |
 | `/security` | `app/security/page.tsx` | **Redirect** a `/settings` (bookmarks antiguos). |
 | `/users` | `app/users/page.tsx` | Gestión de usuarios (mod/admin; `GET/PATCH/DELETE /users`). **Protegida** + rol. |
 | `/boards` | `app/boards/page.tsx` | Listado de tableros de la org activa (API). **Protegida** + `RequireActiveOrg`. |
@@ -217,8 +217,8 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 - **No** se muestra contador de recovery codes restantes en esta página (opcional; login ya redirige si quedan ≤1).
 
 ### `profile/` — perfil de cuenta (`/profile`)
-- `ProfilePage.tsx` + `useProfileForm.ts` — username (read-only), displayName, email.
-- `lib/profileApi.ts` — `PATCH /me` (contrato FE; self-service BE pendiente). Tras guardar → `refreshToken()` (`GET /me`).
+- `ProfilePage.tsx` + `useProfileForm.ts` — username (read-only), displayName, bio y correo.
+- `lib/profileApi.ts` — `GET/PATCH /users/me`; el cambio de correo requiere reautenticación. Tras guardar → `refreshToken()` (`GET /me`).
 
 ### `app/security/`
 - Solo `redirect('/settings')`. La UI legacy de 2FA y `RecoveryCodesDialog` se retiraron.
@@ -272,7 +272,10 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | Acción | Método | Path en código | URL final en navegador |
 |--------|--------|----------------|------------------------|
 | Sesión actual | `GET` | `/me` | `/api/v1/me` |
-| Actualizar perfil propio | `PATCH` | `/me` | `/api/v1/me` (**FE listo; BE pendiente**) |
+| Consultar perfil propio | `GET` | `/users/me` | `/api/v1/users/me` |
+| Actualizar perfil propio | `PATCH` | `/users/me` | `/api/v1/users/me` |
+| Subir o reemplazar avatar | `POST` | `/users/me/avatar` | `/api/v1/users/me/avatar` (multipart, campo `avatar`) |
+| Quitar avatar | `DELETE` | `/users/me/avatar` | `/api/v1/users/me/avatar` |
 | Login | `POST` | `/login` | `/api/v1/login` |
 | Completar 2FA | `POST` | `/two-factor/login` | `/api/v1/two-factor/login` |
 | Reautenticar | `POST` | `/reauthenticate` | `/api/v1/reauthenticate` |
@@ -310,8 +313,6 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | Archivar org | `DELETE` | `/organizations/:id` | `/api/v1/organizations/:id` |
 | Listar usuarios (mod+) | `GET` | `/users` | `/api/v1/users` |
 | Reorder listas (sin UI) | `POST` | `/boards/:boardId/lists/reorder` | `/api/v1/boards/:boardId/lists/reorder` |
-
-**FE listo, BE pendiente:** `PATCH /me` (perfil self-service).
 
 **BE existe, FE parcial o sin UI:** comentarios de card, miembros de board, reorder de columnas; `GET …/recovery-codes/remaining` (solo usado al redirigir tras login, sin contador en settings).
 
@@ -436,8 +437,7 @@ No hay librerías extra de clases: solo el helper `cx`.
 
 - Añadir miembro por username: `POST /organizations/:id/members` con `{ username, role }`.
 
-### FE listo, esperando BE
-- Profile: UI `/profile` + `PATCH /me` `{ displayName, email }`
+- Perfil propio: UI `/profile` + `GET/PATCH /users/me` (`displayName`, `bio` y `email`).
 
 ### Funcional en UI (mock, stub o sin API completa)
 - Widgets Activity / Velocity del dashboard
@@ -472,7 +472,7 @@ No hay librerías extra de clases: solo el helper `cx`.
 
 ## 15. Frase corta para defensa oral
 
-> Frontend por dominio, con AppShell, auth por cookie HttpOnly (login + challenge 2FA), OrgProvider (workspace) con org activa en localStorage, miembros y settings de org en hub `/workspace/settings`, boards filtrados por org, kanban con lists/cards/priority y RBAC por `GET …/access`, seguridad de cuenta en `/settings` y perfil en `/profile`. Stack vía Docker Compose; Next proxifica `/api` a Fastify (`/api/v1`). Estilos en `uiStyles` + primitivos. Pendiente BE: `PATCH /me`.
+> Frontend por dominio, con AppShell, auth por cookie HttpOnly (login + challenge 2FA), OrgProvider (workspace) con org activa en localStorage, miembros y settings de org en hub `/workspace/settings`, boards filtrados por org, kanban con lists/cards/priority y RBAC por `GET …/access`, seguridad de cuenta en `/settings` y perfil en `/profile`. Stack vía Docker Compose; Next proxifica `/api` a Fastify (`/api/v1`). Estilos en `uiStyles` + primitivos.
 
 ---
 
@@ -646,4 +646,4 @@ Si alguien propone instalarlas (u otro cambio de este sistema): se habla en equi
 
 ---
 
-*Última actualización: hub org en `/workspace/settings` (miembros + add-member UI); `/profile` + `profileApi`; `/security` → redirect; 2FA solo en `/settings` (sin contador de recovery codes en UI); gates `useRoles` org; BE pendiente: `PATCH /me`; friends TBD.*
+*Última actualización: hub org en `/workspace/settings` (miembros + add-member UI); `/profile` + `profileApi`; `/security` → redirect; 2FA solo en `/settings` (sin contador de recovery codes en UI); gates `useRoles` org; edición de perfil vía `GET/PATCH /users/me`; friends TBD.*

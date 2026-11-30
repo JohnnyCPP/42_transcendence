@@ -39,6 +39,9 @@ services:
       SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-14}
       TOTP_ISSUER: ${TOTP_ISSUER:-Transcendence}
       TOTP_ENCRYPTION_KEY_BASE64: ${TOTP_ENCRYPTION_KEY_BASE64:?Set TOTP_ENCRYPTION_KEY_BASE64 in .env (openssl rand -base64 32)}
+      UPLOADS_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -76,3 +79,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

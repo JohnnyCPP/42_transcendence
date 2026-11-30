@@ -48,7 +48,7 @@ export	class	CardsService
 		let	card;
 		const	{ card: current, list } = await this.getCardWithList(input.cardId, input.actorUserId, "write");
 
-		card = await this.cardsRepository.update({ ...input, cardId: current.id });
+		card = await this.cardsRepository.update({ ...input, cardId: current.id }, current.listId);
 		this.boardEvents.publish(list.boardId, { type: "card:updated", card });
 		return card;
 	}
@@ -61,7 +61,7 @@ export	class	CardsService
 
 		// Se guarda antes de mover: el repositorio puede modificar el mismo objeto.
 		const	fromListId = sourceList.id;
-		card = await this.cardsRepository.move({ ...input, cardId: current.id });
+		card = await this.cardsRepository.move({ ...input, cardId: current.id }, fromListId);
 		this.boardEvents.publish(targetList.boardId, { type: "card:moved", card, fromListId });
 		// Si cambia de tablero, en el de origen la tarjeta simplemente desaparece.
 		if (sourceList.boardId !== targetList.boardId)
@@ -74,7 +74,7 @@ export	class	CardsService
 		let	card;
 		const	{ card: current, list } = await this.getCardWithList(input.cardId, input.actorUserId, "write");
 
-		card = await this.cardsRepository.archive(current.id);
+		card = await this.cardsRepository.archive(current.id, current.listId);
 		this.boardEvents.publish(list.boardId, { type: "card:deleted", cardId: card.id, listId: card.listId });
 		return card;
 	}

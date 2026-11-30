@@ -21,6 +21,7 @@ type BackendUser = {
   username: string;
   email: string | null;
   displayName?: string | null;
+  avatarUrl?: string | null;
   role?: string;
 };
 
@@ -45,6 +46,7 @@ function mapBackendUser(user: BackendUser): AuthUser {
     username: user.username,
     email: user.email ?? undefined,
     name: user.displayName ?? user.username,
+    avatar: user.avatarUrl ?? undefined,
     role: user.role,
   };
 }

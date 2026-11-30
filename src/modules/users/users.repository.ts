@@ -1,6 +1,6 @@
 import { conflict } from '../../shared/errors/httpErrors.js';
 import { createRandomToken } from '../../shared/crypto/createRandomToken.js';
-import type { CreateUserInput, User, UserFilters, UserChanges } from './users.types.js';
+import type { CreateUserInput, PublicUser, User, UserFilters, UserChanges, UserProfileChanges } from './users.types.js';
 import { paginateArray, type Page, type PaginationInput } from '../../shared/pagination.js';
 import { GLOBAL_ROLE } from '../authorization/roles.js';
 
@@ -11,12 +11,25 @@ export interface UsersRepository
   findByUsername(username: string): Promise<User | null>;
   findByEmail(email: string): Promise<User | null>;
   list(pagination: PaginationInput, filters: UserFilters): Promise<Page<User>>;
+  searchActive(query: string, excludeId: string, pagination: PaginationInput): Promise<Page<PublicUser>>;
+  findActiveSummaries(ids: string[]): Promise<PublicUser[]>;
   updateManaged(id: string, changes: UserChanges): Promise<User | null>;
+  updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>;
+  replaceAvatar(id: string, previousUrl: string | null, avatarUrl: string | null): Promise<boolean>;
+  setLastSeenAt(id: string, at: Date): Promise<void>;
+  getLastSeenAt(id: string): Promise<Date | null>;
 }
 
 export class InMemoryUsersRepository implements UsersRepository 
 {
   private readonly users = new Map<string, User>();
+  private readonly lastSeen = new Map<string, Date>();
+
+  async setLastSeenAt(id: string, at: Date): Promise<void> {
+    const previous = this.lastSeen.get(id);
+    if (!previous || previous < at) this.lastSeen.set(id, at);
+  }
+  async getLastSeenAt(id: string): Promise<Date | null> { return this.lastSeen.get(id) ?? null; }
 
   async create(input: CreateUserInput): Promise<User>
  {
@@ -33,6 +46,8 @@ export class InMemoryUsersRepository implements UsersRepository
       username: normalizedUsername,
       email: input.email?.toLowerCase() ?? null,
       displayName: input.displayName ?? null,
+      bio: null,
+      avatarUrl: null,
       role: GLOBAL_ROLE.USER,
       status: 'active',
       createdAt: now,
@@ -79,10 +94,52 @@ export class InMemoryUsersRepository implements UsersRepository
       if (user.status === 'active' && activeAdmins.length <= 1)
         throw conflict('Cannot remove the last active admin', 'LAST_ADMIN');
     }
-    if (changes.email !== undefined && changes.email !== null &&
-      [...this.users.values()].some((entry) => entry.id !== id && entry.email === changes.email?.toLowerCase()))
+    return this.applyChanges(user, changes);
+  }
+
+  async searchActive(query: string, excludeId: string, pagination: PaginationInput): Promise<Page<PublicUser>>
+  {
+    const term = query.toLowerCase();
+    const matches = [...this.users.values()]
+      .filter((user) => user.status === 'active' && user.id !== excludeId &&
+        (user.username.includes(term) || user.displayName?.toLowerCase().includes(term)))
+      .sort((left, right) => left.username === right.username ? 0 : left.username < right.username ? -1 : 1)
+      .map(toPublicUser);
+    return paginateArray(matches, pagination);
+  }
+
+  async findActiveSummaries(ids: string[]): Promise<PublicUser[]>
+  {
+    return ids.flatMap((id) => {
+      const user = this.users.get(id);
+      return user?.status === 'active' ? [toPublicUser(user)] : [];
+    });
+  }
+
+  async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>
+  {
+    const user = this.users.get(id);
+    return user?.status === 'active' ? this.applyChanges(user, changes) : null;
+  }
+
+  async replaceAvatar(id: string, previousUrl: string | null, avatarUrl: string | null): Promise<boolean>
+  {
+    const user = this.users.get(id);
+    if (user?.status !== 'active' || user.avatarUrl !== previousUrl) return false;
+    Object.assign(user, { avatarUrl, updatedAt: new Date() });
+    return true;
+  }
+
+  private applyChanges(user: User, changes: UserChanges & UserProfileChanges): User
+  {
+    const email = changes.email === undefined ? user.email : changes.email?.trim().toLowerCase() ?? null;
+    if (email !== null && [...this.users.values()].some((entry) => entry.id !== user.id && entry.email === email))
       throw conflict('Email already exists');
-    Object.assign(user, changes, { email: changes.email === undefined ? user.email : changes.email?.toLowerCase() ?? null, updatedAt: new Date() });
+    Object.assign(user, changes, { email, updatedAt: new Date() });
     return user;
   }
+}
+
+function toPublicUser({ id, username, displayName, avatarUrl }: User): PublicUser {
+  return { id, username, displayName, avatarUrl };
 }

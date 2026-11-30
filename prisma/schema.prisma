@@ -97,6 +97,11 @@ enum CardPriority {
   Complete
 }
 
+enum FriendshipStatus {
+  pending
+  accepted
+}
+
 enum GlobalRole {
   admin
   moderator
@@ -181,8 +186,8 @@ model BoardList {
   updatedAt  DateTime  @updatedAt @map("updated_at")
   archivedAt DateTime? @map("archived_at")
 
-  // Le dice a la base de datos que la combinacion de boardId y position debe ser unica.
-  @@unique([boardId, position])
+  // La migración mantiene un índice único parcial para las listas activas.
+  // Prisma no representa índices parciales; las listas archivadas pueden compartir posición.
   @@index([boardId])
   @@map("board_lists")
 }
@@ -226,7 +231,7 @@ model Card {
   updatedAt   DateTime       @updatedAt @map("updated_at")
   archivedAt  DateTime?      @map("archived_at")
 
-  @@unique([listId, position])
+  // El índice único parcial de tarjetas activas se mantiene en una migración SQL.
   @@index([listId])
   @@index([createdById])
   @@map("cards")
@@ -278,6 +283,22 @@ model Comment {
   @@index([cardId])
   @@index([authorId])
   @@map("comments")
+}
+
+model Friendship {
+  id            String           @id
+  userAId       String           @map("user_a_id")
+  userBId       String           @map("user_b_id")
+  requestedById String           @map("requested_by_id")
+  status        FriendshipStatus @default(pending)
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+  userA         User             @relation("FriendshipUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB         User             @relation("FriendshipUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+  @@map("friendships")
 }
 
 model Label {
@@ -438,6 +459,9 @@ model User {
   username             String               @unique
   email                String?              @unique
   displayName          String?              @map("display_name")
+  bio                  String?
+  avatarUrl            String?              @map("avatar_url")
+  lastSeenAt           DateTime?            @map("last_seen_at")
   role                 GlobalRole           @default(user)
   status               UserStatus           @default(active)
   passwordCredential   PasswordCredential?
@@ -454,6 +478,8 @@ model User {
   createdOrganizations Organization[]       @relation("OrganizationCreator")
   createdBoards        Board[]              @relation("BoardCreator")
   createdCards         Card[]               @relation("CardCreator")
+  friendshipsAsA       Friendship[]         @relation("FriendshipUserA")
+  friendshipsAsB       Friendship[]         @relation("FriendshipUserB")
 
   createdAt            DateTime             @default(now()) @map("created_at")
   updatedAt            DateTime             @updatedAt @map("updated_at")

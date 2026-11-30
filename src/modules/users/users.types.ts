@@ -7,12 +7,16 @@ export type UserStatus = 'active' | 'disabled' | 'deleted';
 
 export type UserFilters = { role?: UserRole; status?: UserStatus };
 export type UserChanges = { displayName?: string | null; email?: string | null; role?: UserRole; status?: UserStatus };
+export type UserProfileChanges = Pick<UserChanges, 'displayName' | 'email'> & { bio?: string | null };
+export type PublicUser = Pick<User, 'id' | 'username' | 'displayName' | 'avatarUrl'>;
 
 export type User = {
   id: string;
   username: string;
   email: string | null;
   displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
   role: UserRole;
   status: UserStatus;
   createdAt: Date;
@@ -43,6 +47,43 @@ export const userErrorSchema = z.object({
 	error: z.string(),
 	message: z.string()
 });
+
+const profileResponse = z.object({
+	user: userSchema.extend({ bio: z.string().nullable(), avatarUrl: z.string().nullable() })
+});
+
+export const publicUserSchema = userSchema.pick({
+	id: true,
+	username: true,
+	displayName: true
+}).extend({ avatarUrl: z.string().nullable() });
+
+export const getMyProfileDocs = {
+	tags: ["Users"],
+	summary: "Get your profile",
+	response: { 200: profileResponse, 401: userErrorSchema },
+	security: []
+} as const;
+
+export const updateMyProfileDocs = {
+	tags: ["Users"],
+	summary: "Update your profile",
+	description: "Updates only display name, bio and email. Including email requires recent reauthentication. Use null to clear an optional field.",
+	body: z.strictObject({
+		displayName: z.string().trim().min(1).max(100).nullable().optional(),
+		bio: z.string().trim().max(500).nullable().optional(),
+		email: z.email().max(254).nullable().optional()
+	}).refine((value) => Object.keys(value).length > 0),
+	response: {
+		200: profileResponse,
+		400: userErrorSchema,
+		401: userErrorSchema,
+		403: userErrorSchema,
+		404: userErrorSchema,
+		409: userErrorSchema
+	},
+	security: []
+} as const;
 
 export const usersPageSchema = z.object({
 	users: z.array(userSchema),
@@ -75,7 +116,7 @@ export	const	getMeDocs = {
 		"Returns the authenticated user's profile. Available to any authenticated user regardless of role.",
 
 	response: {
-		200: z.object({ user: userSchema }).describe("The caller's profile."),
+		200: z.object({ user: userSchema.extend({ avatarUrl: z.string().nullable() }) }).describe("The caller's profile."),
 		401: userErrorSchema.describe("Authentication required.")
 	},
 

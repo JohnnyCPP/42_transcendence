@@ -8,19 +8,10 @@ import {
 } from './twoFactor.types.js';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { securityConfig } from '../../config/security.js';
-import { forbidden } from '../../shared/errors/httpErrors.js';
+import { assertRecentReauthentication } from '../authorization/assertRecentReauthentication.js';
 import { requireAuth } from '../authorization/requireAuth.js';
 import type { SessionsService } from '../sessions/sessions.service.js';
 import type { TwoFactorService } from './twoFactor.service.js';
-
-function assertRecentReauthentication(reauthenticatedAt: Date | null): void 
-{
-  if (!reauthenticatedAt || Date.now() - reauthenticatedAt.getTime() > securityConfig.sensitiveActionTtlMs) 
-  {
-    throw forbidden('Recent reauthentication required', 'REAUTHENTICATION_REQUIRED');
-  }
-}
 
 export async function registerTwoFactorRoutes(
   app: FastifyInstance,

@@ -1,5 +1,5 @@
-import type { CreateUserInput, User, UserChanges, UserFilters } from './users.types.js';
-import { badRequest, forbidden, notFound } from '../../shared/errors/httpErrors.js';
+import type { CreateUserInput, PublicUser, User, UserChanges, UserFilters, UserProfileChanges } from './users.types.js';
+import { badRequest, conflict, forbidden, notFound } from '../../shared/errors/httpErrors.js';
 import { GLOBAL_ROLES } from '../authorization/roles.js';
 import type { UsersRepository } from './users.repository.js';
 import { defaultPagination, type Page, type PaginationInput } from '../../shared/pagination.js';
@@ -33,10 +33,30 @@ export class UsersService
     return this.usersRepository.list(pagination, filters);
   }
 
+  searchUsers(query: string, callerId: string, pagination: PaginationInput): Promise<Page<PublicUser>> {
+    return this.usersRepository.searchActive(query, callerId, pagination);
+  }
+
+  findActiveSummaries(ids: string[]): Promise<PublicUser[]> {
+    return this.usersRepository.findActiveSummaries(ids);
+  }
+
   async getManagedUser(id: string): Promise<User> {
     const user = await this.usersRepository.findById(id);
     if (!user || user.status === 'deleted') throw notFound('User not found', 'USER_NOT_FOUND');
     return user;
+  }
+
+  async updateProfile(id: string, changes: UserProfileChanges): Promise<User> {
+    const updated = await this.usersRepository.updateProfile(id, changes);
+    if (!updated) throw notFound('User not found', 'USER_NOT_FOUND');
+    return updated;
+  }
+
+  async replaceAvatar(userId: string, previousUrl: string | null, avatarUrl: string | null): Promise<void> {
+    if (!(await this.usersRepository.replaceAvatar(userId, previousUrl, avatarUrl))) {
+      throw conflict('Avatar changed. Reload the profile and try again.', 'AVATAR_CHANGED');
+    }
   }
 
   async updateManagedUser(actorId: string, id: string, changes: UserChanges): Promise<User> {

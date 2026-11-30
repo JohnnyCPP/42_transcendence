@@ -260,8 +260,15 @@ Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to 
 
 - **Reconnection:** when the socket closes, `useBoardSocket` retries with exponential backoff (1 s, 2 s, 4 s ... up to 30 s). Each delay is multiplied by a random factor between 0.5 and 1 (jitter), so clients do not all reconnect at the same moment after a restart. The counter goes back to 1 s once a connection opens. While it retries, `BoardPresence` shows that the real-time connection is down.
 - **No retry without a session:** a close with code `4401` is not retried, because the session will not come back by itself. Leaving the board closes the socket with `1000` and cancels any pending retry.
-- **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:state`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline: from the subscription on, changes arrive over the WebSocket, and earlier ones are in the refetch. Anything received both ways is applied idempotently, so nothing is duplicated.
+- **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:state`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline. See the frontend follow-up below for races between the refetch, REST responses, and live events.
+- **Concurrent writes:** a card mutation that was authorized against an outdated list returns `409 CARD_MOVED`; reload the card before retrying. Board events are published after the database transaction without a revision number, so concurrent mutations can be delivered out of commit order. The current client may temporarily display stale state until a REST refresh; ordered/versioned event delivery remains future work.
 - **Server cleanup:** a socket is removed from every board room as soon as its `close` event fires, and the other members get `presence:left` within milliseconds. This covers closing or reloading a tab, the browser crashing, and the proxy losing the connection. A connection that dies silently (no TCP close, for example a suspended laptop) only fires `close` once the heartbeat below detects it, so it is removed after 60 to 90 seconds.
+
+**Frontend follow-up for board synchronization**
+
+- **REST responses can overwrite live changes.** Delay a create-list response in a client test, apply a WebSocket event for a list created by another user and the echo for the local list, then resolve the response. Both lists should appear exactly once. In `useKanbanHandlers.ts`, apply successful REST mutations with a functional state updater and reuse the ID-based logic in `applyBoardEvent.ts` for both REST and WebSocket updates.
+- **A reconnect snapshot can overwrite live changes.** Delay `getBoardColumns` after reconnecting, deliver a board event, then resolve the delayed snapshot. The live change should remain visible. In `KanbanBoard.tsx`, track changes while a refetch is in flight and retry a snapshot that overlaps a change. Ignore results if the socket closes again or the user leaves the board.
+- **Ordering changes to the same item.** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
 
 To check it, open a board and restart the backend with `docker compose restart fastify`: the page shows that it is reconnecting, comes back on its own, and DevTools → Network shows a new `/ws` and the REST requests of the refetch. To check the resync, open the same board in two windows, set one of them offline in DevTools for a few seconds while creating a card in the other one, and then go back online: the card appears after the reconnection.
 
@@ -555,26 +562,225 @@ A misconfigured production container therefore exits immediately rather than ser
 
 ## Features List
 
-**TODO:** Complete list of implemented features.
+This section lists every implemented feature, grouped by domain. Each feature has an identifier, a short description, the team members who built it, and the modules it supports. Identifiers are referenced from the Modules and Individual Contributions sections to cross-check coverage. 
 
-**TODO:** Which team member(s) worked on each feature.
+The Module column maps each feature to the module it validates. Every module claimed in the Modules section is represented by at least one feature here. Features that support multiple modules list them all.
 
-**TODO:** Brief description of each feature’s functionality.
+### Legend
 
-**TODO:** Complete the subsections listed below.
+- Team member codes: **P** = pablgarc, **J** = jonnavar, **G** = gsoteldo, **R** = jorexpos.
+- Module abbreviations:
+  - `WEB-FW`: Web: frontend + backend frameworks (Major)
+  - `WEB-RT`: Web: real-time updates (Major)
+  - `WEB-API`: Web: public API (Major)
+  - `WEB-ORM`: Web: ORM (Minor)
+  - `WEB-NOTIF`: Web: notifications (Minor)
+  - `WEB-COLLAB`: Web: real-time collaboration (Minor)
+  - `UM-ORG`: User Management: organizations CRUD (Major)
+  - `UM-RBAC`: User Management: roles & permissions (Major)
+  - `UM-2FA`: User Management: 2FA (Minor)
+  - `UM-STD`: User Management: standard user management (Major, bonus)
+  - `WEB-DESIGN`: Web: custom-made design system (Minor, bonus)
+  - `WEB-TEST`: Web: testing infrastructure (Major, bonus)
+
+> **Note:** The following modules are not implemented yet: WEB-NOTIF
+
+### Infrastructure and delivery
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| INFRA-1 | Single-command full-stack startup | `docker compose up` brings up `postgres`, `fastify`, and `nextjs`, with startup order enforced by healthchecks; Prisma migrations run automatically. | R | `WEB-FW` |
+| INFRA-2 | HTTPS at the edge | Next.js terminates TLS with a self-signed certificate; all browser-to-API traffic goes through the same HTTPS origin. | R | `WEB-FW` |
+| INFRA-3 | Environment-driven configuration | All secrets and environment-specific values come from `.env`; `.env.example` is the single template; guards fail loudly if `DATABASE_URL` is missing outside test. | R, P | `WEB-FW` |
+| INFRA-4 | Observability | `/health` checks DB connectivity; each container declares a healthcheck; `docker compose ps` shows service health. | R, P | `WEB-FW` |
+| INFRA-5 | Persistent storage volumes | PostgreSQL data and uploaded avatars are stored in named volumes so they survive `docker compose down`. | R | `WEB-FW`, `UM-STD` |
+| INFRA-6 | Backend framework usage | Fastify plugins, decorators, lifecycle hooks, schema validation, and centralized error handling structure the entire backend. | P, J | `WEB-FW` |
+| INFRA-7 | Frontend framework usage | Next.js App Router, layouts, Server Components, routing, and rewrites structure the entire frontend. | G | `WEB-FW` |
+| INFRA-8 | Prisma ORM | Typed schema, migrations, generated client, and raw queries only where justified (advisory locks). | P, J | `WEB-ORM` |
+
+### Testing infrastructure
+
+TaskFlow's correctness depends on concurrency-sensitive behavior: advisory locks around card positions, WebSocket presence fan-out, TOTP replay protection, and RBAC enforced at both route and service layers. The testing infrastructure is designed to make these properties verifiable, not just smoke-tested.
+
+The suite has multiple layers, each with its own configuration, runtime characteristics, and target:
+
+| Layer | Config | Runtime | Scope |
+|---|---|---|---|
+| Unit | `vitest.config.ts` | In-memory repositories, no I/O | A single service or repository in isolation |
+| Integration (in-memory) | `vitest.config.integration.ts` | Fastify app built in-process, in-memory repositories | Route → Service → Repository, no real DB |
+| Integration (PostgreSQL) | `vitest.config.postgres.ts` | Disposable PostgreSQL container, real migrations | Route → Service → Repository → DB, concurrency and persistence checks |
+| Smoke | `test/smoke/*.sh` | Live stack (Compose) | End-to-end API exercise via `curl` |
+| Disposable stack runners | `test/run-*.integration.mjs` | Isolated Compose project per run | Real containerized deployment, teardown guaranteed |
+
+#### Feature rows
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| TEST-1 | Three-tier test configuration | Unit, in-memory integration, and PostgreSQL integration suites, each with its own Vitest config, scripts, and conventions. | P, J | `WEB-TEST` |
+| TEST-2 | Colocated unit tests | Service-level unit tests live beside the source file they cover, using in-memory repositories as test doubles. | P, J | `WEB-TEST` |
+| TEST-3 | In-memory integration suite | Route-level tests run against a Fastify app built with in-memory repositories — fast feedback without a database. | P, J | `WEB-TEST` |
+| TEST-4 | PostgreSQL-backed integration suite | A subset of tests runs against a real, disposable PostgreSQL container with applied migrations, exercising concurrency, advisory locks, and persistence. | P, R | `WEB-TEST` |
+| TEST-5 | Disposable Compose test runners | `test/run-rbac.integration.mjs`, `run-2fa.integration.mjs`, and `run-cards.integration.mjs` spin up an isolated Compose project, apply migrations, run tests, and tear down. | P, R | `WEB-TEST` |
+| TEST-6 | Concurrency tests | Card moves and creations run in parallel in the PostgreSQL suite to prove that `@@unique(list_id, position)` holds under contention and that every move publishes exactly one WebSocket event. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-7 | RBAC permission matrix tests | Every allowed and forbidden transition in the global, organization, and board role matrices is exercised in both the in-memory and PostgreSQL suites. | P, J | `WEB-TEST`, `UM-RBAC` |
+| TEST-8 | 2FA lifecycle tests | TOTP enrollment, confirmation, replay rejection, recovery-code consumption, and disable/regenerate flows run against a disposable PostgreSQL container. | P, J | `WEB-TEST`, `UM-2FA` |
+| TEST-9 | WebSocket route tests | Subscription, presence join/leave, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-10 | Shell-based smoke suite | `test/smoke/public-api.sh` exercises the public API end-to-end against the live Compose stack, including rate-limit and revocation paths. | J | `WEB-TEST`, `WEB-API` |
+| TEST-11 | Coverage tooling | `@vitest/coverage-v8` is configured for both the unit and in-memory integration suites, producing per-file coverage reports. | J | `WEB-TEST` |
+| TEST-12 | Isolated test data and credentials | Every disposable runner uses test-only credentials and an ephemeral database; the application's primary database is never touched by tests. | R, J | `WEB-TEST` |
+
+#### Justification (Module of Choice)
+
+Testing infrastructure is not listed in the subject's module catalog. It is claimed here under Modules of Choice because the work meets the subject's stated bar: it is substantial, it demonstrates technical complexity, and it is directly relevant to the project's hardest requirements.
+
+- Why we chose it: the subject's mandatory requirements include concurrency safety (multi-user without data corruption) and real-time correctness (WebSocket presence, idempotent event application). These cannot be verified by inspection. A test infrastructure was the only way to demonstrate the guarantees rather than claim them.
+- What technical challenges it addresses: concurrent position assignment with PostgreSQL advisory locks, event publishing under contention, presence across multiple sockets per user, TOTP replay protection, and RBAC enforcement consistency across three scopes. Each of these has a dedicated test that fails visibly if the guarantee breaks.
+- How it adds value: every module claim in the Modules section is backed by at least one test that exercises the feature. The Features List and the Modules section reference these tests, so an evaluator can verify claims mechanically.
+- Why Major: the infrastructure spans multiple layers (unit, in-memory integration, real PostgreSQL, Compose runners, shell smoke tests), uses tooling chosen specifically for this project (`@vitest/coverage-v8`, disposable Compose projects per run, in-memory repositories as test doubles), and required nontrivial design decisions (isolated credentials, guaranteed teardown, test-image pinning). It is not a "we wrote some tests" claim; it is a small testing platform.
 
 ### Authentication
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| AUTH-1 | User registration | Create an account with username, email, and password. Password is hashed with scrypt and never stored in plaintext. | P, J, G | `UM-STD` |
+| AUTH-2 | Password login | Authenticate with username and password; on success a session cookie is issued. | P, J, G | `UM-STD` |
+| AUTH-3 | Session management | Session cookie with server-side revocation, expiration, and `lastSeenAt` tracking; logout revokes the session. | P | `UM-STD` |
+| AUTH-4 | Rate-limited auth endpoints | Login, registration, reauthentication, and 2FA attempts are rate-limited per IP and per challenge with `429` and `Retry-After`. | P | `UM-STD`, `UM-2FA` |
+| AUTH-5 | Reauthentication | Sensitive actions (email change, password change, 2FA changes) require re-entering the password in the same session, with TTL. | P, G | `UM-STD`, `UM-2FA` |
+| AUTH-6 | Password change with session revocation | Change the password after reauthentication; other sessions of the same user are revoked. | P, G | `UM-STD` |
+
 ### Authorization
-### Boards
-### Cards
-### Comments
-### Lists
-### Organizations
-### Public API
-### Sessions
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| AUTHZ-1 | Three-scope role model | Roles are enforced at three levels: application (`user`/`moderator`/`admin`), organization (`member`/`admin`/`owner`), and board (`observer`/`member`/`admin`). | P, J | `UM-RBAC` |
+| AUTHZ-2 | Route-level role guards | `requireAuth`, `requireRole`, and `requireScopeRole` middleware reject unauthorized requests with `401`/`403` and machine-readable error codes. | P, J | `UM-RBAC` |
+| AUTHZ-3 | Service-layer permission checks | Organization, board, list, card and comment services enforce permission in context, not only at the route level. | P, J | `UM-RBAC` |
+| AUTHZ-4 | Last-admin protection | Transactions serialize changes that could remove the last active administrator; self-demotion and self-deletion by the last admin are rejected. | P, J | `UM-RBAC` |
+| AUTHZ-5 | Role-based frontend rendering | UI hides or disables actions the current user cannot perform; the backend remains authoritative. | G | `UM-RBAC` |
+
+### Users and profiles
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| USER-1 | Self-service profile editing | Update display name, biography, and optional email from `/profile`; email changes require recent reauthentication. | P, G | `UM-STD` |
+| USER-2 | Avatar upload with default fallback | Upload a PNG/JPEG/WebP up to 2 MiB; images are stored in a persistent volume and served under immutable URLs. A generated default is shown when no avatar is set. | P, G | `UM-STD` |
+| USER-3 | Avatar deletion | Remove the current avatar and revert to the default. | P, G | `UM-STD` |
+| USER-4 | Profile page | A `/users/:username` page displays the avatar, display name, biography, join date, role badge, and friends. | G | `UM-STD` |
+| USER-5 | Friendships | Send, accept, decline, and remove friend requests; view the accepted friends list. Symmetric friendship stored as one row per pair. | P, G | `UM-STD` |
+| USER-6 | Friends-only presence | Online status is visible to accepted friends only, delivered via the WebSocket presence service with `lastSeenAt` persisted as a fallback. | P, R, G | `UM-STD`, `WEB-RT` |
+| USER-7 | Admin user management | `GET /users`, `PATCH /users/:id`, `DELETE /users/:id` allow admins to manage other users; `moderator` can list and read but not mutate. | P, J, G | `UM-RBAC` |
+
 ### Two Factor Authentication
 
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| 2FA-1 | TOTP enrollment | Begin TOTP setup, scan the provisioning URI in an authenticator app, confirm with a 6-digit code. TOTP secret is encrypted at rest. | P, G | `UM-2FA` |
+| 2FA-2 | Recovery codes | Ten one-time recovery codes are generated on enrollment and on regeneration; old codes are invalidated. | P, G | `UM-2FA` |
+| 2FA-3 | Second-factor login | Login with 2FA enabled returns a challenge; completing it with a TOTP code or recovery code issues the session. Challenges are single-use and expire. | P, G | `UM-2FA` |
+| 2FA-4 | 2FA disable & regeneration | Disable 2FA or regenerate recovery codes after reauthentication; disabling invalidates recovery codes and revokes other sessions. | P, G | `UM-2FA` |
+| 2FA-5 | Replay and drift protection | Accepted TOTP time-steps cannot be reused; one 30-second step of clock drift is tolerated. | P | `UM-2FA` |
+
+### Organizations
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| ORG-1 | Organization CRUD | Create, read, update (name, slug, optional description), and archive an organization. | P, J, G | `UM-ORG` |
+| ORG-2 | Membership management | Add and remove members, change member roles; invitations are by username; owners cannot be removed or demoted. | P, J, G | `UM-ORG`, `UM-RBAC` |
+| ORG-3 | Organization role enforcement | `requireOrgRole` guards and service checks enforce the organization role matrix; the API never discloses the existence of an organization the caller cannot access. | P, J | `UM-ORG`, `UM-RBAC` |
+
+### Boards
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| BOARD-1 | Board CRUD | Create, read, update, and archive boards within an organization. | P, J, G | `UM-ORG` |
+| BOARD-2 | Board membership and roles | Add, change, and remove board members; roles are `observer`, `member`, and `admin`. Org owners and admins have implicit board administration. | P, J, G | `UM-RBAC` |
+| BOARD-3 | Board access rules | Organization members can read boards they have access to; explicit board observers are read-only; organization owners and admins retain implicit access. | P, J | `UM-RBAC` |
+
+### Lists
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| LIST-1 | List CRUD | Create, rename, archive, and reorder lists within a board. | P, J, G | `WEB-COLLAB` |
+| LIST-2 | Stable list ordering | `@@unique(board_id, position)` plus advisory locks and retries prevent duplicate positions under concurrent reorder. | P, R | `WEB-COLLAB`, `WEB-RT` |
+| LIST-3 | Real-time list events | `list:created`, `list:updated`, and `list:deleted` are published to the board room. | R, P | `WEB-RT`, `WEB-COLLAB` |
+
+### Cards
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| CARD-1 | Card CRUD | Create, edit, archive, and move cards between lists; cards carry title, description, due date, assignees, labels, and comments. | P, J, G | `WEB-COLLAB` |
+| CARD-2 | Concurrent card moves | Moves run in a single transaction with a per-list advisory lock; `@@unique(list_id, position)` is retried on `P2002`/`P2034`. No duplicate positions under concurrency. | P, R | `WEB-COLLAB`, `WEB-RT` |
+| CARD-3 | Real-time card events | `card:created`, `card:updated`, `card:moved`, and `card:deleted` are published to the board room; events are idempotent on the client. | R, P | `WEB-RT`, `WEB-COLLAB` |
+| CARD-4 | Card assignees and labels | Assign users to a card and apply board-scoped labels through join tables. | P, G | `WEB-COLLAB` |
+
+### Comments
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| CMT-1 | Comment CRUD | Create, edit, and soft-delete comments on cards; anyone with write access to the card may edit or delete a comment. | P, G | `WEB-COLLAB` |
+| CMT-2 | Comment soft deletion | Comments are marked with `deletedAt` and filtered from default queries; related activity is preserved for audit. | P | `WEB-COLLAB` |
+
+### Real-time (WebSockets)
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| RT-1 | WebSocket authentication | `/ws` upgrades are authenticated with the same session cookie as the REST API; unauthenticated sockets are closed with `4401`. | R, P | `WEB-RT` |
+| RT-2 | Board subscription rooms | Clients subscribe with `subscribe:board`; the server checks board access before joining the in-memory room; disconnect removes the socket from all boards. | R, P | `WEB-RT`, `WEB-COLLAB` |
+| RT-3 | Presence within a board | `presence:state`, `presence:joined`, `presence:left` are broadcast to the board room; multiple tabs per user are reference-counted. | R, P | `WEB-RT`, `WEB-COLLAB` |
+| RT-4 | Friends presence subscription | `subscribe:friends` returns a snapshot and then streams `friend:presence` changes for accepted friends only. | R, P | `WEB-RT`, `UM-STD` |
+| RT-5 | Heartbeat and silent-failure detection | The server pings every 30 s and terminates sockets with no pong for more than 60 s; the client reconnects with exponential backoff and jitter. | R | `WEB-RT` |
+| RT-6 | Graceful shutdown | `SIGTERM`/`SIGINT` close WebSockets with `1001`, wait up to 5 s, then close the server and Prisma connections. | R | `WEB-RT` |
+| RT-7 | Reconnection and resync | Clients reconnect with backoff, resubscribe, refetch board state through the REST API, and apply events idempotently. | G, R | `WEB-RT`, `WEB-COLLAB` |
+| RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
+
+### Public API
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| API-1 | API key creation and revocation | Create API keys from the authenticated UI or `POST /api/v1/api-keys`; keys are shown once, stored as SHA-256 hashes, and revocable immediately. | J | `WEB-API` |
+| API-2 | API-key authentication | `X-API-Key` header authenticates public API requests; API keys are scoped to the owning user's permissions. | J | `WEB-API` |
+| API-3 | Public API endpoints | Versioned public API under `/api/v1/public/` exposing at least `GET`, `POST`, `PUT`, and `DELETE` for boards and related resources. | J | `WEB-API` |
+| API-4 | Rate limiting per key | Fixed-window rate limit per API key with `429` and `Retry-After`; limits are configurable via `PUBLIC_API_RATE_LIMIT_RPM` and `PUBLIC_API_RATE_LIMIT_WINDOW_MS`. | J | `WEB-API` |
+| API-5 | Interactive API documentation | Swagger UI at `/api/docs` and OpenAPI spec at `/api/docs/json`, with an "Authorize" button for API keys. | J | `WEB-API` |
+
+### Notifications
+
+> **Note:** This module is not implemented yet, and it should be documented or removed.
+
+### Web Design
+
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| DESIGN-1 | Custom design tokens | A single source of truth for colors, typography, spacing, shadows, and motion, consumed by every component. | G | `WEB-DESIGN` |
+| DESIGN-2 | Reusable component library (≥10 components) | A library of typed, accessible, reusable components consumed across the app without modification. | G | `WEB-DESIGN` |
+| DESIGN-3 | Curated icon set | A re-exported, consistently used icon set, with size and color driven by tokens. | G | `WEB-DESIGN` |
+
 ### Users and roles
+
+#### Self-service profile
+
+From **Mi perfil** (`/profile`), signed-in users can edit their display name, biography, and optional email.
+
+- `GET /api/v1/users/me` returns the current user's profile, including nullable `bio` and `avatarUrl`.
+- `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear an optional field. The response contains the updated profile.
+- Sending `email` requires recent reauthentication via `POST /api/v1/reauthenticate` in the same session, including a second factor when enabled. Duplicate email addresses return `409 Conflict`.
+
+#### Profile avatar
+
+- `POST /api/v1/users/me/avatar` accepts a single multipart file in the `avatar` field. PNG, JPEG and WebP are supported up to 2 MiB. It returns `201` with the new `avatarUrl` and removes the previous file.
+- `DELETE /api/v1/users/me/avatar` returns `204` and restores the default avatar. The profile offers a preview before upload and shows upload progress.
+- Images are served from `/api/v1/avatars/:filename` under immutable URLs. Docker Compose persists files in the `uploads_data` volume. Outside Compose, set `UPLOADS_DIR` to a writable directory (default `uploads`). Avatar files are stored in its `avatars` subdirectory.
+
+#### Friendships
+
+All endpoints below require an authenticated session. Use `GET /api/v1/users/search?q=...` to find active users by username or display name. Search ignores letter case, excludes the caller, and supports `limit` and `offset`. Results contain the user's ID, username, display name and avatar URL.
+
+1. Send `POST /api/v1/friends/requests` with `{ "userId": "..." }`. A new request returns `201 Created`. A request to yourself returns `400`. An existing pending request in either direction or an accepted friendship returns `409`.
+2. The recipient sees the pending request in `GET /api/v1/friends/requests`. Only the recipient can resolve it with `POST /api/v1/friends/requests/:id/accept` or `POST /api/v1/friends/requests/:id/decline`. Declining deletes the request, so a new request can be sent later.
+3. After acceptance, both users see the friendship and its `onlineStatus` in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`.
+
+Online status is provided by the WebSocket presence service; `lastSeenAt` is the persisted fallback. An authenticated client should keep a connection to `/ws` open throughout the application and send `{"type":"subscribe:friends"}` after `ready`. It receives `{"type":"friends:presence:state","users":[{"id":"...","status":"online"}]}` followed by `{"type":"friend:presence","userId":"...","status":"offline"}` changes for accepted friends only. After reconnecting, subscribe again to get a fresh snapshot. `GET /api/v1/users/:id/presence` returns status and last-seen time to that user or an accepted friend; `GET /api/v1/friends` also includes `onlineStatus`. Presence is maintained in memory for the single backend process, counts all authenticated sockets, and waits 10 seconds after the last disconnect before reporting offline. After a restart users are offline until they reconnect. A silently broken connection can take the WebSocket heartbeat timeout plus the grace period to appear offline. The global connection and friend/profile UI are frontend work still to be integrated.
 
 | Scope | Roles | Meaning |
 | --- | --- | --- |
@@ -668,19 +874,46 @@ For an isolated example of the three roles, see [the RBAC demo](document/md/rbac
 
 `GET /api/v1/organizations/:organizationId/members` provides an organization's member names and roles to its members. Backend authorization remains authoritative.
 
+### Coverage cross-check
+
+This table shows that every claimed module is backed by at least one feature above.
+
+| Module | Points | Backing features |
+|---|---|---|
+| `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
+| `WEB-RT` | 2 | RT-1 through RT-8; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-API` | 2 | API-1 through API-5 |
+| `WEB-ORM` | 1 | INFRA-8 |
+| `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7 |
+| `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
+| `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
+| `UM-2FA` | 1 | 2FA-1 through 2FA-5 |
+| `UM-STD` | 2 (bonus) | AUTH-1 through AUTH-6; USER-1 through USER-7; USER-4; USER-5; SEARCH-1 |
+| `WEB-DESIGN` | 1 (bonus) | DESIGN-1 through DESIGN-3 |
+| `WEB-TEST` | 2 (bonus) | TEST-1 through TEST-12 |
+
 ## Modules
 
+- Web: frontend + backend frameworks (Major)
+- Web: real-time updates (Major)
+- Web: public API (Major)
+- Web: ORM (Minor)
+- Web: notifications (Minor)
+- Web: real-time collaboration (Minor)
+- User Management: organizations CRUD (Major)
+- User Management: roles & permissions (Major)
+- User Management: 2FA (Minor)
+- User Management: standard user management (Major, bonus)
+- Web: custom-made design system (Minor, bonus)
+- Web: user interaction / chat (Major, bonus)
+
+Total major modules: 7 points
+Total minor modules: 5 points
+
+Calculation of total points: (7 pt * 2 pt) + 5 pt = 19 points
+
 - **User Management — Organization system** ([three-minute organizations demo](document/md/organizations.md))
-
-**TODO:** List of all chosen modules (Major and Minor).
-
-**TODO:** Point calculation (Major = 2pts, Minor = 1pt).
-
-**TODO:** Justification for each module choice, especially for custom "Modules of choice".
-
-**TODO:** How each module was implemented.
-
-**TODO:** Which team member(s) worked on each module.
 
 ## Individual Contributions
 

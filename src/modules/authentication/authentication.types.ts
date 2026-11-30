@@ -27,6 +27,7 @@ export const authenticationUserSchema = z.object({
 	username: z.string(),
 	email: z.string().nullable(),
 	displayName: z.string().nullable(),
+	avatarUrl: z.string().nullable(),
 	role: z.string(),
 	status: z.string(),
 

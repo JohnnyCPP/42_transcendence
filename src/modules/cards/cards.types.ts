@@ -179,7 +179,8 @@ export	const	updateCardDocs = {
 	response: {
 		200: z.object({ card: cardSchema }).describe("The updated card."),
 		...commonSessionErrors,
-		403: cardErrorSchema.describe("Observers have read-only access.")
+		403: cardErrorSchema.describe("Observers have read-only access."),
+		409: cardErrorSchema.describe("The card moved while the request was in progress; reload and retry.")
 	}
 } as const;
 
@@ -205,7 +206,8 @@ export	const	moveCardDocs = {
 	response: {
 		200: z.object({ card: cardSchema }).describe("The moved card, with its new `listId` and `position`."),
 		...commonSessionErrors,
-		403: cardErrorSchema.describe("Observers have read-only access.")
+		403: cardErrorSchema.describe("Observers have read-only access."),
+		409: cardErrorSchema.describe("The card moved while the request was in progress; reload and retry.")
 	}
 } as const;
 
@@ -227,6 +229,7 @@ export	const	archiveCardDocs = {
 	response: {
 		200: z.object({ ok: z.literal(true) } as const).describe("The card was archived."),
 		...commonSessionErrors,
-		403: cardErrorSchema.describe("Observers have read-only access.")
+		403: cardErrorSchema.describe("Observers have read-only access."),
+		409: cardErrorSchema.describe("The card moved while the request was in progress; reload and retry.")
 	}
 } as const;

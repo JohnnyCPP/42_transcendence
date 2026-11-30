@@ -73,7 +73,7 @@ export	class	ListsService
 		let	list;
 
 		list = await this.getByListIdAndUserId(listId, actorUserId, "write");
-		list = await this.listsRepository.archive(list.id);
+		list = await this.listsRepository.archive(list.id, list.boardId);
 		this.boardEvents.publish(list.boardId, { type: "list:deleted", listId: list.id });
 		return list;
 	}

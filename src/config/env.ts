@@ -23,7 +23,8 @@ const	envSchema = z.object({
 					z.coerce.number().int().positive().default(14),
 	TOTP_ENCRYPTION_KEY_BASE64:
 					z.string().min(1).optional(),
-	TOTP_ISSUER:	z.string().default("Transcendence")
+	TOTP_ISSUER:	z.string().default("Transcendence"),
+	UPLOADS_DIR:	z.string().trim().min(1).default("uploads")
 
 }).superRefine((value, ctx) => {
 

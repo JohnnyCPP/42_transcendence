@@ -11,6 +11,7 @@ import { registerSwagger } from "./bootstrap/registerSwagger.js";
 import { registerTestDecorators } from "./bootstrap/registerTestDecorators.js";
 import { registerWebSocket } from "./ws/registerWebSocket.js";
 import { BoardRooms } from "./ws/boardRooms.js";
+import { PresenceService } from "./ws/presenceService.js";
 import { requireApiKey } from "./modules/authorization/requireApiKey.js";
 import type { PrismaClient } from "@prisma/client";
 
@@ -53,13 +54,16 @@ export async function buildApp()
 	expiryTimer.unref();
 	fastifyInstance.addHook('onClose', async () => { clearInterval(expiryTimer); });
 	const boardRooms = new BoardRooms();
-	const services = createServices(repositories, boardRooms);
+	const presence = new PresenceService(repositories.friendsRepository, repositories.usersRepository,
+		(error) => fastifyInstance.log.error(error, 'Presence update failed'));
+	const services = createServices(repositories, boardRooms, presence);
 	registerTestDecorators(fastifyInstance, services, repositories, boardRooms);
 	registerErrorHandlers(fastifyInstance);
 	registerHealthCheck(fastifyInstance, prismaClient);
 	await registerSwagger(fastifyInstance);
-	await registerWebSocket(fastifyInstance, services, boardRooms);
-	await registerAppRoutes(fastifyInstance, services);
+	await registerWebSocket(fastifyInstance, services, boardRooms, presence);
+	fastifyInstance.addHook('onClose', async () => { presence.shutdown(); });
+	await registerAppRoutes(fastifyInstance, services, presence, repositories.usersRepository);
 	// uncomment this to print routes on the terminal
 	//
 	// await fastifyInstance.ready();

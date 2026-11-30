@@ -3,6 +3,7 @@ import { AuthenticationService } from "../modules/authentication/authentication.
 import { BoardsService } from "../modules/boards/boards.service.js";
 import { CardsService } from "../modules/cards/cards.service.js";
 import { CommentsService } from "../modules/comments/comments.service.js";
+import { FriendsService } from "../modules/friends/friends.service.js";
 import { ListsService } from "../modules/lists/lists.service.js";
 import { OrganizationsService } from "../modules/organizations/organizations.service.js";
 import { PublicApiService } from "../modules/publicApi/publicApi.service.js";
@@ -25,6 +26,7 @@ export	type	Services =
 	boardsService: BoardsService;
 	cardsService: CardsService;
 	commentsService: CommentsService;
+	friendsService: FriendsService;
 	listsService: ListsService;
 	organizationsService: OrganizationsService;
 	publicApiService: PublicApiService;
@@ -36,7 +38,8 @@ export	type	Services =
 };
 
 export	function	createServices(repositories: Repositories,
-									boardEvents: BoardEventPublisher = noopBoardEvents): Services
+									boardEvents: BoardEventPublisher = noopBoardEvents,
+									presence: { isOnline(id: string): boolean } = { isOnline: () => false }): Services
 {
 	let	apiKeysService;
 	let	authenticationService;
@@ -71,6 +74,7 @@ export	function	createServices(repositories: Repositories,
 	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
 	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents);
 	const commentsService = new CommentsService(repositories.commentsRepository, cardsService);
+	const friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
 	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
 	return {
 
@@ -79,6 +83,7 @@ export	function	createServices(repositories: Repositories,
 		boardsService,
 		cardsService,
 		commentsService,
+		friendsService,
 		listsService,
 		organizationsService,
 		publicApiService,
