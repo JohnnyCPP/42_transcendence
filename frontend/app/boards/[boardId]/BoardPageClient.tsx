@@ -118,11 +118,11 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
               onToggleCompletedOnly={handleToggleCompletedOnly}
               onClearFilters={handleClearFilters}
             />
-            {canArchiveBoard && <button className="self-end mx-6 text-error" onClick={async () => {
+            {/* {canArchiveBoard && <button className="self-end mx-6 text-error" onClick={async () => {
               if (!window.confirm('¿Archivar este tablero?')) return;
               try { await apiFetch(`/boards/${boardId}`, { method: 'DELETE' }); router.push('/boards'); }
               catch (e) { setError(e instanceof Error ? e.message : 'No se pudo archivar el tablero'); }
-            }}>Eliminar tablero</button>}
+            }}>Eliminar tablero</button>} */}
 
             {isLoading ? (
               <EmptyState

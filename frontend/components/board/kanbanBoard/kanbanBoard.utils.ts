@@ -34,45 +34,39 @@ export function addTaskToColumns(
 }
 
 /**
- * Reemplaza o mueve una tarea entre columnas
- * Si la tarea está en la misma columna, solo la actualiza
- * Si cambia de columna, la mueve (quita de origen, agrega a destino)
+ * Reemplaza o mueve una tarea entre columnas.
+ *
+ * Idempotente respecto al WebSocket: busca la card por id (no asume que
+ * sigue en `sourceColumnId`), así no se duplica si `card:moved` ya llegó.
  */
 export function replaceOrMoveTask(
   columns: BoardColumn[],
-  sourceColumnId: string,
+  _sourceColumnId: string,
   targetColumnId: string,
   updatedTask: TaskItem
 ): BoardColumn[] {
-  if (sourceColumnId === targetColumnId) {
-    return columns.map((column) => {
-      if (column.id !== sourceColumnId) return column;
+  const current = columns.find((column) =>
+    column.tasks.some((task) => task.id === updatedTask.id)
+  );
 
-      return {
-        ...column,
-        tasks: column.tasks.map((task) =>
-          task.id === updatedTask.id ? updatedTask : task
-        ),
-      };
-    });
+  if (current?.id === targetColumnId) {
+    return columns.map((column) =>
+      column.id === current.id
+        ? {
+            ...column,
+            tasks: column.tasks.map((task) =>
+              task.id === updatedTask.id ? updatedTask : task
+            ),
+          }
+        : column
+    );
   }
 
   return columns.map((column) => {
-    if (column.id === sourceColumnId) {
-      return {
-        ...column,
-        tasks: column.tasks.filter((task) => task.id !== updatedTask.id),
-      };
-    }
-
-    if (column.id === targetColumnId) {
-      return {
-        ...column,
-        tasks: [...column.tasks, updatedTask],
-      };
-    }
-
-    return column;
+    const tasks = column.tasks.filter((task) => task.id !== updatedTask.id);
+    return column.id === targetColumnId
+      ? { ...column, tasks: [...tasks, updatedTask] }
+      : { ...column, tasks };
   });
 }
 

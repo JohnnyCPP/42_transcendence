@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import {
   replaceOrMoveTask,
@@ -17,7 +17,8 @@ interface UseKanbanHandlersProps {
   boardId: string;
   columns: BoardColumn[];
   selectedColumnId: string;
-  onColumnsChange: (columns: BoardColumn[]) => void;
+  /** Acepta updater para no pisar cambios llegados por WebSocket con estado viejo. */
+  onColumnsChange: React.Dispatch<React.SetStateAction<BoardColumn[]>>;
   onSelectedTaskChange: (task: TaskItem | null) => void;
   onSelectedColumnIdChange: (columnId: string) => void;
 }
@@ -67,15 +68,18 @@ export function useKanbanHandlers({
       const card = await createCard(columnId, title.trim(), null, null, priority);
       const newTask = mapApiCardToTask(card);
 
-      onColumnsChange(
-        columns.map((column) =>
+      onColumnsChange((current) => {
+        if (current.some((column) => column.tasks.some((task) => task.id === newTask.id))) {
+          return current;
+        }
+        return current.map((column) =>
           column.id === columnId
             ? { ...column, tasks: [...column.tasks, newTask] }
             : column
-        )
-      );
+        );
+      });
     },
-    [columns, onColumnsChange]
+    [onColumnsChange]
   );
 
   /**
@@ -110,13 +114,16 @@ export function useKanbanHandlers({
       );
       const newTask = mapApiCardToTask(card);
 
-      onColumnsChange(
-        columns.map((column) =>
+      onColumnsChange((current) => {
+        if (current.some((column) => column.tasks.some((task) => task.id === newTask.id))) {
+          return current;
+        }
+        return current.map((column) =>
           column.id === columnId
             ? { ...column, tasks: [...column.tasks, newTask] }
             : column
-        )
-      );
+        );
+      });
     },
     [columns, onColumnsChange]
   );
@@ -124,28 +131,37 @@ export function useKanbanHandlers({
   /**
    * Persiste la edición de una card y, si cambia de columna, la mueve.
    *
-   * 1) `PATCH /cards/:id` (`updateCard`)
-   * 2) si `newColumnId !== selectedColumnId` → `POST .../move` (`moveCard`)
-   * 3) actualiza el Kanban con `replaceOrMoveTask` + `mapApiCardToTask`
+   * Si hay cambio de lista: primero `moveCard` y luego `updateCard`.
+   * Así el `card:updated` del WS ya lleva el listId nuevo y no pisa el move
+   * (sin tocar `applyBoardEvent`, que es de la épica WS).
    */
   const handleSaveTask = useCallback(
     async (
       updatedTask: TaskItem,
       newColumnId: string
     ): Promise<void> => {
-      const card = await updateCard( updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority);
-      let newTask = mapApiCardToTask(card);
+      let cardId = updatedTask.id;
 
       if (newColumnId !== selectedColumnId) {
-        const movedCard = await moveCard(card.id, newColumnId);
-        newTask = mapApiCardToTask(movedCard);
+        const movedCard = await moveCard(cardId, newColumnId);
+        cardId = movedCard.id;
       }
 
-      onColumnsChange(
-        replaceOrMoveTask(columns, selectedColumnId, newColumnId, newTask)
+      const card = await updateCard(
+        cardId,
+        updatedTask.title,
+        updatedTask.description,
+        updatedTask.dueDate,
+        updatedTask.priority
+      );
+      const newTask = mapApiCardToTask(card);
+
+      // Updater: el WS puede haber aplicado card:moved mientras esperábamos el REST.
+      onColumnsChange((current) =>
+        replaceOrMoveTask(current, selectedColumnId, newColumnId, newTask)
       );
     },
-    [columns, selectedColumnId, onColumnsChange]
+    [selectedColumnId, onColumnsChange]
   );
 
   /**
@@ -157,9 +173,9 @@ export function useKanbanHandlers({
   const handleDeleteTask = useCallback(
     async (taskId: string, columnId: string): Promise<void> => {
       await deleteCard(taskId);
-      onColumnsChange(deleteTaskFromColumns(columns, columnId, taskId));
+      onColumnsChange((current) => deleteTaskFromColumns(current, columnId, taskId));
     },
-    [columns, onColumnsChange]
+    [onColumnsChange]
   );
 
   /**
@@ -170,12 +186,12 @@ export function useKanbanHandlers({
   const handleAddColumn = useCallback(
     async (title: string): Promise<void> => {
       const list = await createList(boardId, title.trim());
-      onColumnsChange([
-        ...columns,
+      onColumnsChange((current) => [
+        ...current,
         { id: list.id, title: list.name, tasks: [] },
       ]);
     },
-    [columns, onColumnsChange, boardId]
+    [onColumnsChange, boardId]
   );
 
   /**
@@ -186,9 +202,9 @@ export function useKanbanHandlers({
   const handleRenameColumn = useCallback(
     async (columnId: string, title: string): Promise<void> => {
       const list = await updateList(columnId, title.trim());
-      onColumnsChange(renameColumn(columns, columnId, list.name));
+      onColumnsChange((current) => renameColumn(current, columnId, list.name));
     },
-    [columns, onColumnsChange]
+    [onColumnsChange]
   );
 
   /**
@@ -200,9 +216,9 @@ export function useKanbanHandlers({
   const handleDeleteColumn = useCallback(
     async (columnId: string): Promise<void> => {
       await deleteList(columnId);
-      onColumnsChange(deleteColumn(columns, columnId));
+      onColumnsChange((current) => deleteColumn(current, columnId));
     },
-    [columns, onColumnsChange]
+    [onColumnsChange]
   );
 
   return {
