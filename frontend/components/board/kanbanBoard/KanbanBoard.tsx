@@ -9,8 +9,7 @@ import TaskModal from '../taskModal/TaskModal';
 import { useKanbanState } from './useKanbanState';
 import { useKanbanHandlers } from './useKanbanHandlers';
 import { useBoardSocket } from '@/lib/useBoardSocket';
-import { applyBoardEvent, mergeRefetchedColumns } from '../applyBoardEvent';
-import { getBoardColumns } from '../boardApi';
+import { useBoardSync } from '../useBoardSync';
 import type { BoardPresenceState } from '../boardPresence/BoardPresence';
 
 // Props del tablero Kanban.
@@ -59,14 +58,17 @@ export default function KanbanBoard({
   // Tiempo real: lista de quién está viendo el tablero y cambios de los demás.
   // Tras reconectar se recarga el tablero por REST: los eventos perdidos
   // mientras no había conexión no se reenvían.
+  const { applyEvent, resync, cancelResync } = useBoardSync(boardId, setColumns);
   const { status: socketStatus, presentUsers } = useBoardSocket(boardId, {
-    onEvent: (event) => setColumns((current) => applyBoardEvent(current, event)),
-    onReconnect: () => {
-      getBoardColumns(boardId)
-        .then((fresh) => setColumns((current) => mergeRefetchedColumns(current, fresh)))
-        .catch((error) => console.warn('[ws] board refetch failed', error));
-    },
+    onEvent: applyEvent,
+    onReconnect: resync,
   });
+
+  // Si la conexión se vuelve a cortar con una recarga en curso, se descarta:
+  // al reconectar habrá otra.
+  useEffect(() => {
+    if (socketStatus !== 'open') cancelResync();
+  }, [socketStatus, cancelResync]);
 
   useEffect(() => {
     onPresenceChange?.({ users: presentUsers, status: socketStatus });
@@ -86,7 +88,7 @@ export default function KanbanBoard({
     boardId,
     columns,
     selectedColumnId,
-    onColumnsChange: setColumns,
+    applyEvent,
     onSelectedTaskChange: setSelectedTask,
     onSelectedColumnIdChange: setSelectedColumnId,
   });

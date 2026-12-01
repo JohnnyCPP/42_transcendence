@@ -213,7 +213,7 @@ A new certificate is generated every time the `nextjs` image is rebuilt, so impo
 
 Next.js rewrites only handle normal HTTP requests, so `server.mjs` listens for the HTTP `upgrade` event and forwards connections to `/ws` (and `/ws?...`) to `${INTERNAL_API_URL}/ws` with [`http-proxy`](https://github.com/http-party/node-http-proxy). The browser opens `wss://localhost/ws`: TLS ends in the `nextjs` container and the connection continues as plain `ws://fastify:3000/ws` inside the Compose network. Cookies are forwarded with the handshake. Upgrades to any other path are closed, and a proxy error closes only that connection without stopping the server. On `SIGTERM` or `SIGINT`, `server.mjs` also destroys the open WebSocket connections, because `server.close()` would otherwise wait for them and Docker would kill the container after 10 seconds; the board page then reconnects on its own.
 
-On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...}}`. To check it, log in at `https://localhost` and run in the browser console:
+On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...},"socketId":"..."}`; `socketId` identifies this connection (see live board mutations below). To check it, log in at `https://localhost` and run in the browser console:
 
 ```js
 const ws = new WebSocket(`wss://${location.host}/ws`);
@@ -252,7 +252,15 @@ Changes to lists and cards are published to the board's room as soon as they are
 | `card:moved` | A card is moved to another list | `card`, `fromListId` |
 | `card:deleted` | A card is archived, or moved to a list of another board | `cardId`, `listId` |
 
-Every event also carries `boardId`. On the board page, `frontend/components/board/applyBoardEvent.ts` applies each event to the columns idempotently: cards and lists are always looked up by id, so the user who made the change (who gets it from the REST response and from the WebSocket) does not see it twice. To check it, open the same board in two windows with two members and create, edit, move and delete cards and lists in one of them.
+Every event also carries the data needed to reconcile it (Story 9.2): `boardId`, `entityId` (the id of the card or list it is about), `actorUserId` (who made the change) and `timestamp` (server time, ISO 8601). For example:
+
+```json
+{"type":"card:moved","boardId":"...","card":{...},"fromListId":"...","entityId":"<card id>","actorUserId":"<user id>","timestamp":"2026-12-01T10:15:00.000Z"}
+```
+
+**Live board mutations (Story 9.2).** The socket that made a change does not receive its own event: the page already has the result from the REST response. The board page sends the `socketId` from `ready` in an `X-Socket-Id` header on every REST request (`frontend/lib/apiClient.ts`). A `preHandler` hook keeps it in an `AsyncLocalStorage` for the duration of the request (`src/ws/originSocket.ts`), so the services do not need it as a parameter, and `BoardRooms.publish` skips that socket. Only a socket of the user who made the change is skipped, so a foreign id in the header cannot hide events from someone else. The user's other tabs, and requests without the header (the public API, or a page that is still reconnecting), still get the event.
+
+On the board page, every change goes through one path. Events from other users and the results of the user's own REST requests become the same board events and are applied with `applyBoardEvent` (`frontend/components/board/applyBoardEvent.ts`) on the current state (`useBoardSync`, `useKanbanHandlers`). The function is idempotent: cards and lists are always looked up by id, so receiving the same change twice does not duplicate anything. Moves are applied from the event (the server always appends the card to the target list), without refetching the board. To check it, open the same board in two windows with two members and create, edit, move and delete cards and lists in one of them: the other window shows each change at once, and DevTools → Network → WS shows no event for the window that made the change.
 
 Moving or creating cards uses a single database transaction with a per-list advisory lock, and `@@unique([listId, position])` with retries as a safety net, so concurrent moves never produce duplicate positions. `npm run test:cards:integration` checks it against a temporary PostgreSQL container: it moves several cards to the same list at once and verifies that every position is unique and that each move publishes its event.
 
@@ -266,11 +274,11 @@ Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to 
 - **Concurrent writes:** a card mutation that was authorized against an outdated list returns `409 CARD_MOVED`; reload the card before retrying. Board events are published after the database transaction without a revision number, so concurrent mutations can be delivered out of commit order. The current client may temporarily display stale state until a REST refresh; ordered/versioned event delivery remains future work.
 - **Server cleanup:** a socket is removed from every board room as soon as its `close` event fires, and the other members get `presence:left` within milliseconds. This covers closing or reloading a tab, the browser crashing, and the proxy losing the connection. A connection that dies silently (no TCP close, for example a suspended laptop) only fires `close` once the heartbeat below detects it, so it is removed after 60 to 90 seconds.
 
-**Frontend follow-up for board synchronization**
+**Frontend board synchronization**
 
-- **REST responses can overwrite live changes.** Delay a create-list response in a client test, apply a WebSocket event for a list created by another user and the echo for the local list, then resolve the response. Both lists should appear exactly once. In `useKanbanHandlers.ts`, apply successful REST mutations with a functional state updater and reuse the ID-based logic in `applyBoardEvent.ts` for both REST and WebSocket updates.
-- **A reconnect snapshot can overwrite live changes.** Delay `getBoardColumns` after reconnecting, deliver a board event, then resolve the delayed snapshot. The live change should remain visible. In `KanbanBoard.tsx`, track changes while a refetch is in flight and retry a snapshot that overlaps a change. Ignore results if the socket closes again or the user leaves the board.
-- **Ordering changes to the same item.** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
+- **REST responses no longer overwrite live changes (Story 9.2).** `useKanbanHandlers.ts` turns every successful REST mutation into a board event and applies it on the current state with the same ID-based logic as WebSocket events, so a change from another user that arrives while a request is pending is kept, and a change is never added twice.
+- **A reconnect snapshot no longer overwrites live changes (Story 9.2).** While the refetch after a reconnection is in flight, `useBoardSync.ts` records every change it applies and applies them again on top of the snapshot when it arrives. A snapshot is ignored if another refetch started, the socket closed again or the user left the board.
+- **Ordering changes to the same item (still open).** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
 
 To check it, open a board and restart the backend with `docker compose restart fastify`: the page shows that it is reconnecting, comes back on its own, and DevTools → Network shows a new `/ws` and the REST requests of the refetch. To check the resync, open the same board in two windows, set one of them offline in DevTools for a few seconds while creating a card in the other one, and then go back online: the card appears after the reconnection.
 
@@ -735,6 +743,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | RT-6 | Graceful shutdown | `SIGTERM`/`SIGINT` close WebSockets with `1001`, wait up to 5 s, then close the server and Prisma connections. | R | `WEB-RT` |
 | RT-7 | Reconnection and resync | Clients reconnect with backoff, resubscribe, refetch board state through the REST API, and apply events idempotently. | G, R | `WEB-RT`, `WEB-COLLAB` |
 | RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
+| RT-9 | Live board mutations | Events carry `entityId`, `actorUserId` and `timestamp`; the socket that made the change is skipped (`X-Socket-Id`); REST results and live events go through the same idempotent `applyBoardEvent`, also during a resync. | R | `WEB-RT`, `WEB-COLLAB` |
 
 ### Public API
 
@@ -883,11 +892,11 @@ This table shows that every claimed module is backed by at least one feature abo
 | Module | Points | Backing features |
 |---|---|---|
 | `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
-| `WEB-RT` | 2 | RT-1 through RT-8; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-RT` | 2 | RT-1 through RT-9; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
 | `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
-| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7 |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
 | `UM-2FA` | 1 | 2FA-1 through 2FA-5 |

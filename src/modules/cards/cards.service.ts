@@ -20,7 +20,7 @@ export	class	CardsService
 
 		list = await this.listsService.getByListIdAndUserId(input.listId, input.actorUserId, "write");
 		card = await this.cardsRepository.create(input);
-		this.boardEvents.publish(list.boardId, { type: "card:created", card });
+		this.boardEvents.publish(list.boardId, { type: "card:created", card }, input.actorUserId);
 		return card;
 	}
 
@@ -49,7 +49,7 @@ export	class	CardsService
 		const	{ card: current, list } = await this.getCardWithList(input.cardId, input.actorUserId, "write");
 
 		card = await this.cardsRepository.update({ ...input, cardId: current.id }, current.listId);
-		this.boardEvents.publish(list.boardId, { type: "card:updated", card });
+		this.boardEvents.publish(list.boardId, { type: "card:updated", card }, input.actorUserId);
 		return card;
 	}
 
@@ -62,10 +62,10 @@ export	class	CardsService
 		// Se guarda antes de mover: el repositorio puede modificar el mismo objeto.
 		const	fromListId = sourceList.id;
 		card = await this.cardsRepository.move({ ...input, cardId: current.id }, fromListId);
-		this.boardEvents.publish(targetList.boardId, { type: "card:moved", card, fromListId });
+		this.boardEvents.publish(targetList.boardId, { type: "card:moved", card, fromListId }, input.actorUserId);
 		// Si cambia de tablero, en el de origen la tarjeta simplemente desaparece.
 		if (sourceList.boardId !== targetList.boardId)
-			this.boardEvents.publish(sourceList.boardId, { type: "card:deleted", cardId: card.id, listId: fromListId });
+			this.boardEvents.publish(sourceList.boardId, { type: "card:deleted", cardId: card.id, listId: fromListId }, input.actorUserId);
 		return card;
 	}
 
@@ -75,7 +75,7 @@ export	class	CardsService
 		const	{ card: current, list } = await this.getCardWithList(input.cardId, input.actorUserId, "write");
 
 		card = await this.cardsRepository.archive(current.id, current.listId);
-		this.boardEvents.publish(list.boardId, { type: "card:deleted", cardId: card.id, listId: card.listId });
+		this.boardEvents.publish(list.boardId, { type: "card:deleted", cardId: card.id, listId: card.listId }, input.actorUserId);
 		return card;
 	}
 

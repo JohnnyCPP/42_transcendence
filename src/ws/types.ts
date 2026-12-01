@@ -19,6 +19,8 @@ export	type	AuthenticatedSocket = WebSocket & {
 	user: User;
 	sessionId: string;
 	lastPongAt: number;
+	// Id público de esta conexión; el cliente lo manda en X-Socket-Id (Story 9.2).
+	socketId: string;
 };
 
 declare module "fastify"

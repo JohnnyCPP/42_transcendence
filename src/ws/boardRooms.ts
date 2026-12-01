@@ -13,10 +13,13 @@
  * heartbeat (heartbeat.ts) recorre para detectar conexiones muertas.
  *
  * Implementa BoardEventPublisher: los servicios publican aquí los cambios de
- * listas y tarjetas y llegan a todos los suscritos al tablero.
+ * listas y tarjetas y llegan a todos los suscritos al tablero, menos al socket
+ * que hizo el cambio por REST, que ya lo tiene en la respuesta (Story 9.2).
  */
 import { toPublicProfile } from "./types.js";
 import type { AuthenticatedSocket, PresenceUser } from "./types.js";
+import { toBoardEventMessage } from "./boardEvents.js";
+import { originSocketId } from "./originSocket.js";
 import type { BoardEvent, BoardEventPublisher } from "./boardEvents.js";
 
 type	BoardPresence = {
@@ -63,7 +66,8 @@ export	class	BoardRooms implements BoardEventPublisher
 		// La lista solo al que entra; el aviso a los demás solo si es un usuario nuevo.
 		socket.send(JSON.stringify({ type: "presence:list", boardId, users: [...room.values()].map((entry) => entry.user) }));
 		if (isNewUser)
-			this.sendToRoom(boardId, { type: "presence:joined", boardId, user: presence.user }, socket.user.id);
+			this.sendToRoom(boardId, { type: "presence:joined", boardId, user: presence.user },
+				(other) => other.user.id === socket.user.id);
 	}
 
 	leave(boardId: string, socket: AuthenticatedSocket): void
@@ -87,22 +91,27 @@ export	class	BoardRooms implements BoardEventPublisher
 			this.leave(boardId, socket);
 	}
 
-	publish(boardId: string, event: BoardEvent): void
+	publish(boardId: string, event: BoardEvent, actorUserId: string): void
 	{
-		this.sendToRoom(boardId, { ...event, boardId });
+		const	originId = originSocketId();
+
+		// Solo se excluye el socket si es del mismo usuario que hizo el cambio:
+		// un id ajeno en la cabecera no puede dejar a otro sin sus eventos.
+		this.sendToRoom(boardId, toBoardEventMessage(boardId, event, actorUserId),
+			(socket) => socket.socketId === originId && socket.user.id === actorUserId);
 	}
 
-	private	sendToRoom(boardId: string, message: object, exceptUserId?: string): void
+	// Manda el mensaje a todos los sockets de la sala menos los que `skip` descarta.
+	private	sendToRoom(boardId: string, message: object, skip?: (socket: AuthenticatedSocket) => boolean): void
 	{
 		const	room = this.rooms.get(boardId);
 		const	json = JSON.stringify(message);
 
 		if (!room)
 			return;
-		for (const [userId, presence] of room)
-			if (userId !== exceptUserId)
-				for (const socket of presence.sockets)
-					if (socket.readyState === socket.OPEN)
-						socket.send(json);
+		for (const presence of room.values())
+			for (const socket of presence.sockets)
+				if (socket.readyState === socket.OPEN && !skip?.(socket))
+					socket.send(json);
 	}
 }

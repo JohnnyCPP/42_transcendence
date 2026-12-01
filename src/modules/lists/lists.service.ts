@@ -18,7 +18,7 @@ export	class	ListsService
 
 		await this.boardsService.getByBoardIdAndUserId(input.boardId, input.actorUserId, "write");
 		list = await this.listsRepository.create(input);
-		this.boardEvents.publish(list.boardId, { type: "list:created", list });
+		this.boardEvents.publish(list.boardId, { type: "list:created", list }, input.actorUserId);
 		return list;
 	}
 
@@ -53,7 +53,7 @@ export	class	ListsService
 
 		list = await this.getByListIdAndUserId(input.listId, input.actorUserId, "write");
 		list = await this.listsRepository.update({ ...input, listId: list.id });
-		this.boardEvents.publish(list.boardId, { type: "list:updated", list });
+		this.boardEvents.publish(list.boardId, { type: "list:updated", list }, input.actorUserId);
 		return list;
 	}
 
@@ -64,7 +64,7 @@ export	class	ListsService
 		await this.boardsService.getByBoardIdAndUserId(input.boardId, input.actorUserId, "write");
 		lists = await this.listsRepository.reorder(input);
 		for (const list of lists)
-			this.boardEvents.publish(input.boardId, { type: "list:updated", list });
+			this.boardEvents.publish(input.boardId, { type: "list:updated", list }, input.actorUserId);
 		return lists;
 	}
 
@@ -74,7 +74,7 @@ export	class	ListsService
 
 		list = await this.getByListIdAndUserId(listId, actorUserId, "write");
 		list = await this.listsRepository.archive(list.id, list.boardId);
-		this.boardEvents.publish(list.boardId, { type: "list:deleted", listId: list.id });
+		this.boardEvents.publish(list.boardId, { type: "list:deleted", listId: list.id }, actorUserId);
 		return list;
 	}
 }
