@@ -1,101 +1,149 @@
 /**
- * Cliente tipado people / friends.
+ * Cliente tipado people / friends (API real).
  *
- * Hoy usa mock en memoria. Cuando el BE exista, sustituir el cuerpo
- * por `apiFetch` a las rutas documentadas en `people.types.ts`.
+ * Rutas: ver contrato en `people.types.ts`.
+ * Pendiente de BE: solicitudes salientes y perfil público genérico.
  */
 
-import type { FriendRequest, FriendshipStatus, PublicUser } from './people.types';
+import { apiFetch } from '@/lib/apiClient';
+import type {
+  ApiFriendUser,
+  ApiIncomingRequest,
+  ApiPublicUser,
+  FriendRequest,
+  FriendshipStatus,
+  PublicUser,
+} from './people.types';
 import {
-  mockAcceptRequest,
-  mockGetPublicUser,
-  mockHasIncoming,
-  mockHasOutgoing,
-  mockIsFriend,
-  mockListFriends,
-  mockListIncoming,
-  mockListOutgoing,
-  mockRejectRequest,
-  mockRemoveFriend,
-  mockSearchUsers,
-  mockSendRequest,
-} from './peopleMock';
+  mapApiFriend,
+  mapApiIncomingRequest,
+  mapApiUser,
+  resolveFriendshipStatus,
+} from './people.utils';
 
-/** Delay artificial para simular red en la UI. */
-function delay(ms = 180): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
+/** `GET /users/search?q=` — `q` vacío no llama al API (BE exige min 1). */
 export async function searchUsers(query: string): Promise<PublicUser[]> {
-  await delay();
-  return mockSearchUsers(query);
+  const q = query.trim();
+  if (!q) return [];
+
+  const data = await apiFetch<{ users: ApiPublicUser[] }>(
+    `/users/search?q=${encodeURIComponent(q)}`
+  );
+  return data.users.map(mapApiUser);
 }
 
+/**
+ * Perfil ajeno sin endpoint público aún.
+ * Solo resuelve si el usuario está en amigos o en una solicitud entrante.
+ */
 export async function getPublicUser(userId: string): Promise<PublicUser> {
-  await delay();
-  const user = mockGetPublicUser(userId);
-  if (!user) throw new Error('Usuario no encontrado.');
-  return user;
+  const friends = await listFriends();
+  const friend = friends.find((item) => item.id === userId);
+  if (friend) return friend;
+
+  // sessionUserId no es necesario para leer fromUser; usamos '' en el stub toUser.
+  const incoming = await listIncomingRequests('');
+  const fromIncoming = incoming.find((req) => req.fromUserId === userId);
+  if (fromIncoming) return fromIncoming.fromUser;
+
+  throw new Error('Perfil público no disponible todavía.');
 }
 
+/** `GET /friends` */
 export async function listFriends(): Promise<PublicUser[]> {
-  await delay();
-  return mockListFriends();
+  const data = await apiFetch<{ friends: ApiFriendUser[] }>('/friends');
+  return data.friends.map(mapApiFriend);
 }
 
+/** `GET /friends/requests` (solo entrantes). */
 export async function listIncomingRequests(
   sessionUserId: string
 ): Promise<FriendRequest[]> {
-  await delay();
-  return mockListIncoming(sessionUserId);
+  const data = await apiFetch<{ requests: ApiIncomingRequest[] }>(
+    '/friends/requests'
+  );
+  return data.requests.map((request) =>
+    mapApiIncomingRequest(request, sessionUserId)
+  );
 }
 
+/**
+ * Solicitudes salientes: sin endpoint BE.
+ * Devuelve `[]` para no romper la UI de la pestaña Solicitudes.
+ */
 export async function listOutgoingRequests(
-  sessionUserId: string
+  _sessionUserId: string
 ): Promise<FriendRequest[]> {
-  await delay();
-  return mockListOutgoing(sessionUserId);
+  return [];
 }
 
+/**
+ * Estado de amistad compuesto (friends + incoming).
+ * Pasa `outgoingIds` para recordar solicitudes enviadas en cliente.
+ */
 export async function getFriendshipStatus(
   sessionUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  outgoingIds: Set<string> = new Set()
 ): Promise<FriendshipStatus> {
-  await delay(80);
   if (sessionUserId && targetUserId === sessionUserId) return 'self';
-  if (mockIsFriend(targetUserId)) return 'friends';
-  if (mockHasOutgoing(targetUserId)) return 'outgoing';
-  if (mockHasIncoming(targetUserId)) return 'incoming';
-  return 'none';
+
+  const [friends, incomingRequests] = await Promise.all([
+    listFriends(),
+    listIncomingRequests(sessionUserId),
+  ]);
+
+  const friendIds = new Set(friends.map((friend) => friend.id));
+  const incomingFromIds = new Map(
+    incomingRequests.map((request) => [request.fromUserId, request.id] as const)
+  );
+
+  return resolveFriendshipStatus(
+    sessionUserId,
+    targetUserId,
+    friendIds,
+    incomingFromIds,
+    outgoingIds
+  );
 }
 
+/** `POST /friends/requests` body `{ userId }`. */
 export async function sendFriendRequest(
-  sessionUserId: string,
+  _sessionUserId: string,
   targetUserId: string
-): Promise<FriendRequest> {
-  await delay();
-  const target = mockGetPublicUser(targetUserId);
-  if (!target) throw new Error('Usuario no encontrado.');
-  return mockSendRequest(sessionUserId, target);
+): Promise<void> {
+  await apiFetch('/friends/requests', {
+    method: 'POST',
+    body: JSON.stringify({ userId: targetUserId }),
+  });
 }
 
+/** `POST /friends/requests/:id/accept` */
 export async function acceptFriendRequest(requestId: string): Promise<void> {
-  await delay();
-  mockAcceptRequest(requestId);
+  await apiFetch(`/friends/requests/${requestId}/accept`, {
+    method: 'POST',
+  });
 }
 
+/** `POST /friends/requests/:id/decline` */
 export async function rejectFriendRequest(requestId: string): Promise<void> {
-  await delay();
-  mockRejectRequest(requestId);
+  await apiFetch(`/friends/requests/${requestId}/decline`, {
+    method: 'POST',
+  });
 }
 
+/** `DELETE /friends/:userId` */
 export async function removeFriend(userId: string): Promise<void> {
-  await delay();
-  mockRemoveFriend(userId);
+  await apiFetch(`/friends/${userId}`, {
+    method: 'DELETE',
+  });
 }
 
-export function findIncomingRequestId(userId: string): string | null {
-  return mockHasIncoming(userId)?.id ?? null;
+/** Id de solicitud entrante cuyo `fromUserId` es `userId`, o `null`. */
+export async function findIncomingRequestId(
+  sessionUserId: string,
+  userId: string
+): Promise<string | null> {
+  const incoming = await listIncomingRequests(sessionUserId);
+  return incoming.find((request) => request.fromUserId === userId)?.id ?? null;
 }

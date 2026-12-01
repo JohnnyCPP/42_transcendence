@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/components/auth';
+import { ApiError } from '@/lib/apiClient';
 import type { FriendshipStatus, PublicUser } from './people.types';
 import {
   acceptFriendRequest,
@@ -15,10 +16,13 @@ import {
 
 /**
  * Carga perfil público + estado de amistad y acciones.
+ *
+ * `outgoing` se recuerda en cliente tras enviar (sin listado saliente en el BE).
  */
 export function usePublicProfile(userId: string) {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  const outgoingRef = useRef(false);
 
   const [profile, setProfile] = useState<PublicUser | null>(null);
   const [status, setStatus] = useState<FriendshipStatus>('none');
@@ -32,6 +36,7 @@ export function usePublicProfile(userId: string) {
     setError(null);
     try {
       if (sessionUserId && userId === sessionUserId && user) {
+        outgoingRef.current = false;
         setProfile({
           id: user.id,
           username: user.username,
@@ -44,7 +49,13 @@ export function usePublicProfile(userId: string) {
       } else {
         const next = await getPublicUser(userId);
         setProfile(next);
-        setStatus(await getFriendshipStatus(sessionUserId, userId));
+        let nextStatus = await getFriendshipStatus(sessionUserId, userId);
+        if (nextStatus === 'friends') {
+          outgoingRef.current = false;
+        } else if (nextStatus === 'none' && outgoingRef.current) {
+          nextStatus = 'outgoing';
+        }
+        setStatus(nextStatus);
       }
     } catch (err) {
       setProfile(null);
@@ -55,6 +66,10 @@ export function usePublicProfile(userId: string) {
       setIsLoading(false);
     }
   }, [userId, sessionUserId, user]);
+
+  useEffect(() => {
+    outgoingRef.current = false;
+  }, [userId]);
 
   useEffect(() => {
     void load();
@@ -85,18 +100,33 @@ export function usePublicProfile(userId: string) {
     isSelf: status === 'self',
     handleAdd: () =>
       run(async () => {
-        await sendFriendRequest(sessionUserId, userId);
+        try {
+          await sendFriendRequest(sessionUserId, userId);
+        } catch (err) {
+          if (
+            !(err instanceof ApiError && err.error === 'FRIEND_REQUEST_PENDING')
+          ) {
+            throw err;
+          }
+        }
+        outgoingRef.current = true;
+        setStatus('outgoing');
       }),
-    handleRemove: () => run(() => removeFriend(userId)),
+    handleRemove: () =>
+      run(async () => {
+        await removeFriend(userId);
+        outgoingRef.current = false;
+      }),
     handleAccept: () =>
       run(async () => {
-        const requestId = findIncomingRequestId(userId);
+        const requestId = await findIncomingRequestId(sessionUserId, userId);
         if (!requestId) throw new Error('No hay solicitud entrante.');
         await acceptFriendRequest(requestId);
+        outgoingRef.current = false;
       }),
     handleReject: () =>
       run(async () => {
-        const requestId = findIncomingRequestId(userId);
+        const requestId = await findIncomingRequestId(sessionUserId, userId);
         if (!requestId) throw new Error('No hay solicitud entrante.');
         await rejectFriendRequest(requestId);
       }),

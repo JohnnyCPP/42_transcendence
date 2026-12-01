@@ -32,7 +32,7 @@ function SidebarLogo({ organizationName }: { organizationName?: string | null })
  *
  * - `/workspace` → switcher de organization (UI: “Workspace”)
  * - `/boards` → listado de tableros (boards del workspace activo)
- * - `/people` → amigos / búsqueda (épica 13; mock hasta BE)
+ * - `/people` → amigos / búsqueda (épica 13)
  * - `/users` → gestión de usuarios (solo si `canReadUsers`)
  * - Seguridad de cuenta: bocadillo de perfil → `/settings` (no en el sidebar)
  */

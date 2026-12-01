@@ -2,7 +2,7 @@
  * Dominio people / friends (épica 13 FE).
  *
  * Rutas: `/people`, `/people/[userId]`.
- * Datos: mock en `peopleApi` hasta endpoints BE.
+ * Datos: `peopleApi` → API real (friends + search).
  */
 
 export { PeoplePage } from './PeoplePage';

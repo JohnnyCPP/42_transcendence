@@ -26,7 +26,6 @@ function PeopleHeader() {
       <h1 className={uiStyles.pageTitle}>Personas</h1>
       <p className={`max-w-2xl ${uiStyles.pageLead}`}>
         Busca usuarios, gestiona tu lista de amigos y responde solicitudes.
-        Los datos usan un mock local hasta que el backend de friends esté listo.
       </p>
       <Link
         href="/profile"
@@ -165,7 +164,9 @@ export function PeoplePage() {
                 </h2>
                 {directory.outgoing.length === 0 ? (
                   <p className="text-sm text-on-surface-variant">
-                    No has enviado solicitudes pendientes.
+                    Aún no hay solicitudes enviadas en esta sesión. El servidor
+                    todavía no lista las salientes; al enviar desde Buscar
+                    aparecerán aquí.
                   </p>
                 ) : (
                   <ul className="divide-y divide-outline-variant">
