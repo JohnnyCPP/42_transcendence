@@ -1,3 +1,5 @@
+import type { TaskPriority } from '@/types/board';
+
 /**
  * List / Card tal como los serializa el API (JSON).
  *
@@ -31,7 +33,6 @@ export type ApiList = {
   archivedAt: string | null;
 };
 
-import type { TaskPriority } from '@/types/board';
 
 export type ApiCard = {
   id: string;
@@ -47,4 +48,14 @@ export type ApiCard = {
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+};
+
+export type ApiComment = {
+  id: string;
+  cardId: string;
+  authorId: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
 };

@@ -127,9 +127,9 @@ export function useKanbanHandlers({
   /**
    * Persiste la edición de una card y, si cambia de columna, la mueve.
    *
-   * 1) `PATCH /cards/:id` (`updateCard`)
-   * 2) si `newColumnId !== selectedColumnId` → `POST .../move` (`moveCard`)
-   * 3) aplica la card que devuelve el servidor como `card:updated` o `card:moved`
+   * Si hay cambio de lista: primero `moveCard` y luego `updateCard`.
+   * Así el `card:updated` del WS ya lleva el listId nuevo y no pisa el move.
+   * Luego se aplica un único evento local con el estado final.
    */
   const handleSaveTask = useCallback(
     async (
@@ -138,12 +138,17 @@ export function useKanbanHandlers({
     ): Promise<void> => {
       try {
         // `updatedTask.version` es la del momento en que se abrió el modal.
-        const card = await updateCard(updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority, updatedTask.version);
+        let version = updatedTask.version;
 
-        applyEvent({ type: 'card:updated', boardId, card });
-        if (newColumnId === selectedColumnId) return;
-        const movedCard = await moveCard(card.id, newColumnId, card.version);
-        applyEvent({ type: 'card:moved', boardId, card: movedCard, fromListId: selectedColumnId });
+        if (newColumnId !== selectedColumnId) {
+          const movedCard = await moveCard(updatedTask.id, newColumnId, version);
+          version = movedCard.version;
+        }
+        // Con la versión que dejó el move: si otro cambió la card entre medias, 409.
+        const card = await updateCard(updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority, version);
+
+        if (newColumnId === selectedColumnId) applyEvent({ type: 'card:updated', boardId, card });
+        else applyEvent({ type: 'card:moved', boardId, card, fromListId: selectedColumnId });
       } catch (error) {
         reloadOnConflict(error);
       }

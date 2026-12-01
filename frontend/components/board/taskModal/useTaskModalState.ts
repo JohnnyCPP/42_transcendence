@@ -3,18 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { TaskItem, TaskPriority } from '@/types/board';
 
-// Tipo para el estado del formulario
 interface TaskFormState {
   title: string;
   description: string;
   priority: TaskPriority;
   dueDate: string;
   columnId: string;
-  completed: boolean;
-  assignedUserIds: string[];
 }
 
-// Tipo para el retorno del hook
 interface UseTaskModalStateReturn {
   formData: TaskFormState;
   updateField: {
@@ -23,8 +19,6 @@ interface UseTaskModalStateReturn {
     setPriority: (value: TaskPriority) => void;
     setDueDate: (value: string) => void;
     setColumnId: (value: string) => void;
-    setCompleted: (value: boolean) => void;
-    toggleUserAssignment: (userId: string) => void;
   };
 }
 
@@ -35,14 +29,11 @@ function createTaskFormState(task: TaskItem, currentColumnId: string): TaskFormS
     priority: task.priority || 'Medium',
     dueDate: task.dueDate || '',
     columnId: currentColumnId,
-    completed: !!task.completed,
-    assignedUserIds: task.assignees?.map((user) => user.id) || [],
   };
 }
 
 /**
- * Hook personalizado que centraliza toda la lógica de estado del modal de tareas
- * Agrupa 8 estados en uno solo para simplificar el componente principal
+ * Estado del formulario del modal de tarea (campos persistidos en el API).
  */
 export function useTaskModalState(
   task: TaskItem,
@@ -73,28 +64,7 @@ export function useTaskModalState(
   }, []);
 
   const setColumnId = useCallback((value: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      columnId: value,
-      completed: value === 'col-done' ? true : prev.completed,
-    }));
-  }, []);
-
-  const setCompleted = useCallback((value: boolean) => {
-    setFormData((prev) => ({ ...prev, completed: value }));
-  }, []);
-
-  const toggleUserAssignment = useCallback((userId: string) => {
-    setFormData((prev) => {
-      const updatedIds = prev.assignedUserIds.includes(userId)
-        ? prev.assignedUserIds.filter((id) => id !== userId)
-        : [...prev.assignedUserIds, userId];
-
-      return {
-        ...prev,
-        assignedUserIds: updatedIds,
-      };
-    });
+    setFormData((prev) => ({ ...prev, columnId: value }));
   }, []);
 
   return {
@@ -105,8 +75,6 @@ export function useTaskModalState(
       setPriority,
       setDueDate,
       setColumnId,
-      setCompleted,
-      toggleUserAssignment,
     },
   };
 }

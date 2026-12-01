@@ -24,7 +24,6 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
       const current = columns.find((column) => column.tasks.some((task) => task.id === event.card.id));
       const previous = current?.tasks.find((task) => task.id === event.card.id);
       if (isOlder(event.card.version, previous?.version)) return columns;
-      // Se conservan los campos solo de UI (checklist, assignees…) que el API no manda.
       const task = { ...previous, ...mapApiCardToTask(event.card) };
 
       if (!columns.some((column) => column.id === event.card.listId)) return columns;

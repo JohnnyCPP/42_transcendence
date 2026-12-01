@@ -57,6 +57,16 @@ function ProfileMenuContent({
       </Link>
 
       <Link
+        href="/people"
+        role="menuitem"
+        onClick={onNavigate}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm text-on-surface transition-colors hover:bg-surface-container"
+      >
+        <span className="material-symbols-outlined text-[18px]">diversity_3</span>
+        Personas
+      </Link>
+
+      <Link
         href="/settings"
         role="menuitem"
         onClick={onNavigate}

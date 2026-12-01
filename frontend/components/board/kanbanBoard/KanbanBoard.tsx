@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { mockUsers } from '@/data/mockBoardData';
 import { BoardColumn, BoardFilters } from '@/types/board';
 import { EmptyState, Icon, TextInputDialog } from '@/components/ui';
 import KanbanColumn from '../kanbanColumn';
@@ -166,7 +165,7 @@ export default function KanbanBoard({
           task={selectedTask}
           currentColumnId={selectedColumnId}
           columns={columns}
-          users={mockUsers}
+          canWrite={canWrite}
           onClose={() => setSelectedTask(null)}
           onSave={handleSaveTask}
           onDelete={handleDeleteTask}
@@ -195,7 +194,3 @@ export default function KanbanBoard({
     </div>
   );
 }
-
-
-
-

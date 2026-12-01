@@ -1,12 +1,7 @@
 import type { BoardColumn, TaskItem } from '@/types/board';
 import type { ApiCard, ApiList } from './boardApi.types';
 
-/**
- * Adaptador API → UI para una tarjeta.
- *
- * Los campos persistidos se obtienen del backend; otros datos de UI
- * como assignees o checklist todavía no forman parte de esta respuesta.
- */
+/** Adaptador API → UI para una tarjeta (campos persistidos en el backend). */
 export function mapApiCardToTask(apiCard: ApiCard): TaskItem {
   return {
     id: apiCard.id,

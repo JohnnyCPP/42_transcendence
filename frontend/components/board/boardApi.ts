@@ -1,6 +1,6 @@
 import { apiFetch } from '@/lib/apiClient';
 import type { BoardColumn, TaskPriority } from '@/types/board';
-import type { ApiCard, ApiList } from './boardApi.types';
+import type { ApiCard, ApiList, ApiComment } from './boardApi.types';
 import { buildBoardColumns } from './mapBoardApi';
 import type { Board } from '../boards/board.types';
 
@@ -177,6 +177,72 @@ export async function deleteCard(cardId: string): Promise<void> {
  */
 export async function deleteList(listId: string): Promise<void> {
   await apiFetch<{ list: ApiList }>(`/lists/${listId}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Lista los comentarios de una card.
+ *
+ * `GET /cards/:cardId/comments` → `{ comments }`
+ */
+export async function listComments(cardId: string): Promise<ApiComment[]> {
+  const data = await apiFetch<{ comments: ApiComment[] }>(
+    `/cards/${cardId}/comments`
+  );
+  return data.comments;
+}
+
+/**
+ * Crea un comentario en una card.
+ *
+ * `POST /cards/:cardId/comments` con `{ content }` → `{ comment }`
+ * El `authorId` lo asigna el backend desde la sesión.
+ */
+export async function createComment(
+  cardId: string,
+  content: string
+): Promise<ApiComment> {
+  const data = await apiFetch<{ comment: ApiComment }>(
+    `/cards/${cardId}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }
+  );
+  return data.comment;
+}
+
+/**
+ * Actualiza el contenido de un comentario.
+ *
+ * `PATCH /cards/:cardId/comments/:commentId` con `{ content }` → `{ comment }`
+ */
+export async function updateComment(
+  cardId: string,
+  commentId: string,
+  content: string
+): Promise<ApiComment> {
+  const data = await apiFetch<{ comment: ApiComment }>(
+    `/cards/${cardId}/comments/${commentId}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    }
+  );
+  return data.comment;
+}
+
+/**
+ * Elimina (soft-delete) un comentario.
+ *
+ * `DELETE /cards/:cardId/comments/:commentId` → `{ ok: true }`
+ */
+export async function deleteComment(
+  cardId: string,
+  commentId: string
+): Promise<void> {
+  await apiFetch<{ ok: true }>(`/cards/${cardId}/comments/${commentId}`, {
     method: 'DELETE',
   });
 }
