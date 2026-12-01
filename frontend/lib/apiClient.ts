@@ -39,6 +39,23 @@ export class ApiError extends Error {
 
 
 /**
+ * Id de la conexión WebSocket del tablero abierto (Story 9.2). Se manda en
+ * `X-Socket-Id` para que el servidor no devuelva por WebSocket el cambio que
+ * esta pestaña acaba de hacer: ya lo pinta con la respuesta REST.
+ * Lo pone y lo quita `useBoardSocket`.
+ */
+let realtimeSocketId: string | null = null;
+
+export function setRealtimeSocketId(socketId: string): void {
+  realtimeSocketId = socketId;
+}
+
+/** Lo quita solo si sigue siendo ese: el cierre de un socket viejo no borra el de uno nuevo. */
+export function clearRealtimeSocketId(socketId: string | null): void {
+  if (socketId && realtimeSocketId === socketId) realtimeSocketId = null;
+}
+
+/**
  * Wrapper de `fetch` para las llamadas a la API.
  *
  * Reglas:
@@ -46,6 +63,7 @@ export class ApiError extends Error {
  * - Fuerza JSON en cabeceras
  * - Unifica el manejo de errores HTTP
  * - Usa `API_BASE` como prefijo de rutas relativas
+ * - Añade `X-Socket-Id` si hay un tablero conectado en tiempo real
  */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(resolveApiUrl(path), {
@@ -53,6 +71,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      ...(realtimeSocketId ? { 'X-Socket-Id': realtimeSocketId } : {}),
       ...(init?.headers ?? {}),
     },
   });

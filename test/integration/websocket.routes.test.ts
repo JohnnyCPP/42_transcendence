@@ -79,7 +79,7 @@ describe("websocket", () => {
 	it("accepts a valid session cookie and sends ready", async () => {
 		const	client = await connect(app, ownerCookie);
 
-		expect(await client.next()).toEqual({ type: "ready", user: { id: ownerId, username: "ws-owner", displayName: null, avatarUrl: null } });
+		expect(await client.next()).toEqual({ type: "ready", user: { id: ownerId, username: "ws-owner", displayName: null, avatarUrl: null }, socketId: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -236,11 +236,11 @@ describe("websocket", () => {
 		const	created = await api("POST", `/boards/${boardId}/lists`, { name: "Doing" });
 		const	listId = created.json().list.id;
 
-		expect(await client.next((m) => m.type === "list:created")).toEqual({ type: "list:created", boardId, list: created.json().list });
+		expect(await client.next((m) => m.type === "list:created")).toEqual({ type: "list:created", boardId, list: created.json().list, entityId: listId, actorUserId: ownerId, timestamp: expect.any(String) });
 		await api("PATCH", `/lists/${listId}`, { name: "In progress" });
 		expect(await client.next((m) => m.type === "list:updated")).toMatchObject({ boardId, list: { id: listId, name: "In progress" } });
 		await api("DELETE", `/lists/${listId}`);
-		expect(await client.next((m) => m.type === "list:deleted")).toEqual({ type: "list:deleted", boardId, listId });
+		expect(await client.next((m) => m.type === "list:deleted")).toEqual({ type: "list:deleted", boardId, listId, entityId: listId, actorUserId: ownerId, timestamp: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -268,13 +268,13 @@ describe("websocket", () => {
 		const	created = await api("POST", `/lists/${listA}/cards`, { title: "Live" });
 		const	cardId = created.json().card.id;
 
-		expect(await client.next((m) => m.type === "card:created")).toEqual({ type: "card:created", boardId, card: created.json().card });
+		expect(await client.next((m) => m.type === "card:created")).toEqual({ type: "card:created", boardId, card: created.json().card, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		await api("PATCH", `/cards/${cardId}`, { title: "Live edit" });
 		expect(await client.next((m) => m.type === "card:updated")).toMatchObject({ boardId, card: { id: cardId, title: "Live edit" } });
 		await api("POST", `/cards/${cardId}/move`, { targetListId: listB });
 		expect(await client.next((m) => m.type === "card:moved")).toMatchObject({ boardId, fromListId: listA, card: { id: cardId, listId: listB } });
 		await api("DELETE", `/cards/${cardId}`);
-		expect(await client.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: listB });
+		expect(await client.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: listB, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -287,7 +287,7 @@ describe("websocket", () => {
 		const	targetWatcher = await subscribedOwner(otherBoard);
 
 		await api("POST", `/cards/${cardId}/move`, { targetListId: target });
-		expect(await sourceWatcher.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: source });
+		expect(await sourceWatcher.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: source, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		expect(await targetWatcher.next((m) => m.type === "card:moved")).toMatchObject({ boardId: otherBoard, fromListId: source, card: { id: cardId, listId: target } });
 		sourceWatcher.ws.terminate();
 		targetWatcher.ws.terminate();
@@ -305,6 +305,67 @@ describe("websocket", () => {
 		await api("PATCH", `/lists/${listId}`, { name: "Guarded!" });
 		expect(await client.next((m) => m.type.startsWith("card:") || m.type.startsWith("list:"))).toMatchObject({ type: "list:updated", list: { name: "Guarded!" } });
 		client.ws.terminate();
+	});
+
+	// Story 9.2: el sobre de cada evento y quién no lo recibe.
+
+	// Conecta, guarda el socketId que llega en "ready" y suscribe al tablero.
+	async	function	subscribed(cookie: string, board = boardId)
+	{
+		const	client = await connect(app, cookie);
+		const	{ socketId } = await client.next((m) => m.type === "ready");
+
+		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: board }));
+		await client.next((m) => m.type === "presence:list");
+		return { client, socketId: socketId as string };
+	}
+
+	it("delivers a card created by one member to another within 1 second, with actor and timestamp", async () => {
+		const	{ client: member } = await subscribed(memberCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Live 9.2" })).json().list.id;
+		await member.next((m) => m.type === "list:created" && m.entityId === listId);
+
+		const	startedAt = Date.now();
+		const	created = await api("POST", `/lists/${listId}/cards`, { title: "From A" });
+		const	event = await member.next((m) => m.type === "card:created");
+		const	card = created.json().card;
+
+		expect(Date.now() - startedAt).toBeLessThan(1000);
+		expect(event).toEqual({ type: "card:created", boardId, card, entityId: card.id, actorUserId: ownerId, timestamp: expect.any(String) });
+		expect(Math.abs(Date.parse(event.timestamp) - startedAt)).toBeLessThan(1000);
+		await api("POST", `/cards/${card.id}/move`, { targetListId: listId });
+		expect(await member.next((m) => m.type === "card:moved")).toMatchObject({ entityId: card.id, actorUserId: ownerId, card: { id: card.id, listId } });
+		member.ws.terminate();
+	});
+
+	it("skips the socket that made the change but not the other tabs of the same user", async () => {
+		const	origin = await subscribed(ownerCookie);
+		const	otherTab = await subscribed(ownerCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Origin" })).json().list.id;
+		const	headers = { cookie: ownerCookie, "x-socket-id": origin.socketId };
+
+		await origin.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		await otherTab.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		const	fromOrigin = await app.inject({ method: "POST", url: `/api/v1/lists/${listId}/cards`, headers, payload: { title: "Mine" } });
+		expect(fromOrigin.statusCode).toBe(200);
+		expect(await otherTab.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: fromOrigin.json().card.id });
+		// Un cambio sin cabecera sirve de marca: si el origen hubiera recibido el
+		// primero, le llegaría antes que este.
+		const	marker = (await api("POST", `/lists/${listId}/cards`, { title: "Marker" })).json().card.id;
+		expect(await origin.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: marker });
+		origin.client.ws.terminate();
+		otherTab.client.ws.terminate();
+	});
+
+	it("ignores an X-Socket-Id that belongs to another user", async () => {
+		const	member = await subscribed(memberCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Spoof" })).json().list.id;
+
+		await member.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		// El owner manda el socketId del member: el member tiene que seguir recibiendo el evento.
+		const	created = await app.inject({ method: "POST", url: `/api/v1/lists/${listId}/cards`, headers: { cookie: ownerCookie, "x-socket-id": member.socketId }, payload: { title: "Spoofed" } });
+		expect(await member.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: created.json().card.id });
+		member.client.ws.terminate();
 	});
 
 	// Story 5.4: limpieza al caerse un socket y vuelta tras reconectar.

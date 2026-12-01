@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import Fastify from "fastify";
 import { registerAppRoutes } from "./bootstrap/registerAppRoutes.js";
 import { registerErrorHandlers } from "./bootstrap/registerErrorHandlers.js";
+import { registerOriginSocket } from "./ws/originSocket.js";
 import { registerHealthCheck } from "./bootstrap/registerHealthCheck.js";
 import { registerSwagger } from "./bootstrap/registerSwagger.js";
 import { registerTestDecorators } from "./bootstrap/registerTestDecorators.js";
@@ -59,6 +60,7 @@ export async function buildApp()
 	const services = createServices(repositories, boardRooms, presence);
 	registerTestDecorators(fastifyInstance, services, repositories, boardRooms);
 	registerErrorHandlers(fastifyInstance);
+	registerOriginSocket(fastifyInstance);
 	registerHealthCheck(fastifyInstance, prismaClient);
 	await registerSwagger(fastifyInstance);
 	await registerWebSocket(fastifyInstance, services, boardRooms, presence);

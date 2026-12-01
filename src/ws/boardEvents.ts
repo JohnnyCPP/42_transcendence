@@ -1,10 +1,11 @@
 /**
- * Eventos en tiempo real de un tablero (Story 5.3).
+ * Eventos en tiempo real de un tablero (Story 5.3, Story 9.2).
  *
  * Los servicios de listas y tarjetas publican estos eventos después de
- * guardar cada cambio. Solo conocen la interfaz BoardEventPublisher, no
- * los WebSockets: BoardRooms la implementa enviando el evento a la sala
- * del tablero, y noopBoardEvents la implementa sin hacer nada.
+ * guardar cada cambio, con el usuario que lo hizo. Solo conocen la interfaz
+ * BoardEventPublisher, no los WebSockets: BoardRooms la implementa enviando
+ * el evento a la sala del tablero, y noopBoardEvents la implementa sin hacer
+ * nada.
  */
 import type { BoardList } from "../modules/lists/lists.types.js";
 import type { Card } from "../modules/cards/cards.types.js";
@@ -20,7 +21,39 @@ export	type	BoardEvent =
 
 export	interface	BoardEventPublisher
 {
-	publish(boardId: string, event: BoardEvent): void;
+	publish(boardId: string, event: BoardEvent, actorUserId: string): void;
+}
+
+// Lo que recibe el cliente: el evento más los datos para reconciliar.
+export	type	BoardEventMessage = BoardEvent & {
+	boardId: string;
+	entityId: string;
+	actorUserId: string;
+	timestamp: string;
+};
+
+export	function	toBoardEventMessage(boardId: string, event: BoardEvent, actorUserId: string): BoardEventMessage
+{
+	return { ...event, boardId, entityId: entityIdOf(event), actorUserId, timestamp: new Date().toISOString() };
+}
+
+// Id de la tarjeta o lista afectada, esté donde esté en cada tipo de evento.
+function	entityIdOf(event: BoardEvent): string
+{
+	switch (event.type)
+	{
+		case "card:created":
+		case "card:updated":
+		case "card:moved":
+			return event.card.id;
+		case "card:deleted":
+			return event.cardId;
+		case "list:created":
+		case "list:updated":
+			return event.list.id;
+		case "list:deleted":
+			return event.listId;
+	}
 }
 
 export	const	noopBoardEvents: BoardEventPublisher = { publish: () => {} };

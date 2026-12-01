@@ -2,14 +2,8 @@
 
 import { useCallback } from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
-import {
-  replaceOrMoveTask,
-  deleteTaskFromColumns,
-  renameColumn,
-  deleteColumn,
-} from './kanbanBoard.utils';
+import type { BoardEvent } from '@/lib/useBoardSocket';
 import { createCard, createList, updateList, updateCard, moveCard, deleteCard, deleteList } from '../boardApi';
-import { mapApiCardToTask } from '../mapBoardApi';
 
 
 interface UseKanbanHandlersProps {
@@ -17,7 +11,8 @@ interface UseKanbanHandlersProps {
   boardId: string;
   columns: BoardColumn[];
   selectedColumnId: string;
-  onColumnsChange: (columns: BoardColumn[]) => void;
+  /** Aplica un cambio confirmado por el API, igual que un evento WebSocket. */
+  applyEvent: (event: BoardEvent) => void;
   onSelectedTaskChange: (task: TaskItem | null) => void;
   onSelectedColumnIdChange: (columnId: string) => void;
 }
@@ -44,12 +39,18 @@ interface UseKanbanHandlersReturn {
  * - `handleSaveTask` → `updateCard` (+ `moveCard` si cambia de lista)
  * - `handleDeleteTask` → `deleteCard` (archive en el BE)
  * - `handleDeleteColumn` → `deleteList` (archive en el BE)
+ *
+ * Tiempo real (Story 9.2): cada respuesta REST se convierte en el mismo
+ * evento que reciben los demás por WebSocket y se aplica con `applyEvent`
+ * (KanbanBoard), siempre sobre el estado actual. Si se usaran las `columns` de
+ * antes del `await`, un cambio de otro usuario que llegara mientras tanto se
+ * perdería.
  */
 export function useKanbanHandlers({
   boardId,
   columns,
   selectedColumnId,
-  onColumnsChange,
+  applyEvent,
   onSelectedTaskChange,
   onSelectedColumnIdChange,
 }: UseKanbanHandlersProps): UseKanbanHandlersReturn {
@@ -65,17 +66,10 @@ export function useKanbanHandlers({
       priority: TaskPriority
     ): Promise<void> => {
       const card = await createCard(columnId, title.trim(), null, null, priority);
-      const newTask = mapApiCardToTask(card);
 
-      onColumnsChange(
-        columns.map((column) =>
-          column.id === columnId
-            ? { ...column, tasks: [...column.tasks, newTask] }
-            : column
-        )
-      );
+      applyEvent({ type: 'card:created', boardId, card });
     },
-    [columns, onColumnsChange]
+    [boardId, applyEvent]
   );
 
   /**
@@ -108,17 +102,10 @@ export function useKanbanHandlers({
         source.dueDate ?? null,
         source.priority
       );
-      const newTask = mapApiCardToTask(card);
 
-      onColumnsChange(
-        columns.map((column) =>
-          column.id === columnId
-            ? { ...column, tasks: [...column.tasks, newTask] }
-            : column
-        )
-      );
+      applyEvent({ type: 'card:created', boardId, card });
     },
-    [columns, onColumnsChange]
+    [boardId, columns, applyEvent]
   );
 
   /**
@@ -126,7 +113,7 @@ export function useKanbanHandlers({
    *
    * 1) `PATCH /cards/:id` (`updateCard`)
    * 2) si `newColumnId !== selectedColumnId` → `POST .../move` (`moveCard`)
-   * 3) actualiza el Kanban con `replaceOrMoveTask` + `mapApiCardToTask`
+   * 3) aplica la card que devuelve el servidor como `card:updated` o `card:moved`
    */
   const handleSaveTask = useCallback(
     async (
@@ -134,32 +121,29 @@ export function useKanbanHandlers({
       newColumnId: string
     ): Promise<void> => {
       const card = await updateCard( updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority);
-      let newTask = mapApiCardToTask(card);
 
-      if (newColumnId !== selectedColumnId) {
-        const movedCard = await moveCard(card.id, newColumnId);
-        newTask = mapApiCardToTask(movedCard);
+      if (newColumnId === selectedColumnId) {
+        applyEvent({ type: 'card:updated', boardId, card });
+        return;
       }
-
-      onColumnsChange(
-        replaceOrMoveTask(columns, selectedColumnId, newColumnId, newTask)
-      );
+      const movedCard = await moveCard(card.id, newColumnId);
+      applyEvent({ type: 'card:moved', boardId, card: movedCard, fromListId: selectedColumnId });
     },
-    [columns, selectedColumnId, onColumnsChange]
+    [boardId, selectedColumnId, applyEvent]
   );
 
   /**
    * Archiva la card en el API y la quita del Kanban.
    *
    * `DELETE /cards/:cardId` (`deleteCard`) → soft-delete en el backend;
-   * luego `deleteTaskFromColumns` actualiza el estado local.
+   * luego se quita del estado como un `card:deleted`.
    */
   const handleDeleteTask = useCallback(
     async (taskId: string, columnId: string): Promise<void> => {
       await deleteCard(taskId);
-      onColumnsChange(deleteTaskFromColumns(columns, columnId, taskId));
+      applyEvent({ type: 'card:deleted', boardId, cardId: taskId, listId: columnId });
     },
-    [columns, onColumnsChange]
+    [boardId, applyEvent]
   );
 
   /**
@@ -170,12 +154,9 @@ export function useKanbanHandlers({
   const handleAddColumn = useCallback(
     async (title: string): Promise<void> => {
       const list = await createList(boardId, title.trim());
-      onColumnsChange([
-        ...columns,
-        { id: list.id, title: list.name, tasks: [] },
-      ]);
+      applyEvent({ type: 'list:created', boardId, list });
     },
-    [columns, onColumnsChange, boardId]
+    [applyEvent, boardId]
   );
 
   /**
@@ -186,23 +167,23 @@ export function useKanbanHandlers({
   const handleRenameColumn = useCallback(
     async (columnId: string, title: string): Promise<void> => {
       const list = await updateList(columnId, title.trim());
-      onColumnsChange(renameColumn(columns, columnId, list.name));
+      applyEvent({ type: 'list:updated', boardId, list });
     },
-    [columns, onColumnsChange]
+    [boardId, applyEvent]
   );
 
   /**
    * Archiva la list en el API y la quita del Kanban.
    *
    * `DELETE /lists/:listId` (`deleteList`) → soft-delete en el backend;
-   * luego `deleteColumn` actualiza el estado local.
+   * luego se quita del estado como un `list:deleted`.
    */
   const handleDeleteColumn = useCallback(
     async (columnId: string): Promise<void> => {
       await deleteList(columnId);
-      onColumnsChange(deleteColumn(columns, columnId));
+      applyEvent({ type: 'list:deleted', boardId, listId: columnId });
     },
-    [columns, onColumnsChange]
+    [boardId, applyEvent]
   );
 
   return {
