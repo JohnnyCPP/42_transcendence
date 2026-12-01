@@ -58,6 +58,12 @@ export const publicUserSchema = userSchema.pick({
 	displayName: true
 }).extend({ avatarUrl: z.string().nullable() });
 
+export const publicProfileSchema = publicUserSchema.extend({
+	bio: z.string().nullable(),
+	createdAt: userSchema.shape.createdAt,
+	role: userSchema.shape.role
+});
+
 export const getMyProfileDocs = {
 	tags: ["Users"],
 	summary: "Get your profile",

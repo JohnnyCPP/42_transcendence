@@ -41,6 +41,13 @@ export class UsersService
     return this.usersRepository.findActiveSummaries(ids);
   }
 
+  async getPublicProfile(id: string) {
+    const user = await this.usersRepository.findById(id);
+    if (user?.status !== 'active') throw notFound('User not found', 'USER_NOT_FOUND');
+    const { username, displayName, avatarUrl, bio, createdAt, role } = user;
+    return { id: user.id, username, displayName, avatarUrl, bio, createdAt, role };
+  }
+
   async getManagedUser(id: string): Promise<User> {
     const user = await this.usersRepository.findById(id);
     if (!user || user.status === 'deleted') throw notFound('User not found', 'USER_NOT_FOUND');

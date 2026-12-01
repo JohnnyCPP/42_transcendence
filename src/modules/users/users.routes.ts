@@ -5,6 +5,7 @@ import {
 	getUserDocs,
 	listAdminUsersDocs,
 	listUsersDocs,
+	publicProfileSchema,
 	publicUserSchema,
 	updateUserDocs,
 	updateMyProfileDocs,
@@ -42,6 +43,21 @@ export async function registerUserRoutes(app: FastifyInstance, sessionsService: 
   friends: FriendsService, presence: PresenceService, usersRepository: UsersRepository)
 {
   const typedApp = app.withTypeProvider<ZodTypeProvider>();
+  typedApp.get('/api/v1/users/:id/profile', {
+    preHandler: requireAuth(sessionsService),
+    schema: {
+      tags: ['Users'],
+      summary: 'Get an active user’s public profile',
+      params: userParamsSchema,
+      response: {
+        200: z.object({ user: publicProfileSchema }),
+        401: userErrorSchema,
+        404: userErrorSchema
+      },
+      security: []
+    }
+  }, async (request) => ({ user: await usersService.getPublicProfile(request.params.id) }));
+
   typedApp.get('/api/v1/users/:id/presence', {
     preHandler: requireAuth(sessionsService),
     schema: { tags: ['Users'], summary: 'Get a friend’s presence', params: userParamsSchema,

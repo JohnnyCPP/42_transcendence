@@ -676,7 +676,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | USER-1 | Self-service profile editing | Update display name, biography, and optional email from `/profile`; email changes require recent reauthentication. | P, G | `UM-STD` |
 | USER-2 | Avatar upload with default fallback | Upload a PNG/JPEG/WebP up to 2 MiB; images are stored in a persistent volume and served under immutable URLs. A generated default is shown when no avatar is set. | P, G | `UM-STD` |
 | USER-3 | Avatar deletion | Remove the current avatar and revert to the default. | P, G | `UM-STD` |
-| USER-4 | Profile page | A `/users/:username` page displays the avatar, display name, biography, join date, role badge, and friends. | G | `UM-STD` |
+| USER-4 | Profile page | `/people/:userId` shows basic profile information and friendship actions. The public profile API provides biography, join date and role for the frontend to integrate. | G, P | `UM-STD` |
 | USER-5 | Friendships | Send, accept, decline, and remove friend requests; view the accepted friends list. Symmetric friendship stored as one row per pair. | P, G | `UM-STD` |
 | USER-6 | Friends-only presence | Online status is visible to accepted friends only, delivered via the WebSocket presence service with `lastSeenAt` persisted as a fallback. | P, R, G | `UM-STD`, `WEB-RT` |
 | USER-7 | Admin user management | `GET /users`, `PATCH /users/:id`, `DELETE /users/:id` allow admins to manage other users; `moderator` can list and read but not mutate. | P, J, G | `UM-RBAC` |
@@ -776,6 +776,12 @@ From **Mi perfil** (`/profile`), signed-in users can edit their display name, bi
 - `GET /api/v1/users/me` returns the current user's profile, including nullable `bio` and `avatarUrl`.
 - `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear an optional field. The response contains the updated profile.
 - Sending `email` requires recent reauthentication via `POST /api/v1/reauthenticate` in the same session, including a second factor when enabled. Duplicate email addresses return `409 Conflict`.
+
+#### Public profile
+
+`GET /api/v1/users/:id/profile` accepts the user ID returned by the people search. Any signed-in user can read the public profile of an active account. The response is `{ user: { id, username, displayName, avatarUrl, bio, createdAt, role } }`. The display name, avatar URL, and biography can be null. The join date is an ISO 8601 timestamp. Missing, disabled, and deleted accounts return `404 USER_NOT_FOUND`.
+
+The profile response excludes email and account status. The signed-in user's own profile is available at `GET /api/v1/users/me`. For online status and last-seen time, use `GET /api/v1/users/:id/presence`, which is available to the profile owner and accepted friends.
 
 #### Profile avatar
 
