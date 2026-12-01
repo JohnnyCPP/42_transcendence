@@ -24,6 +24,11 @@ it('searches public users and manages friendships only for their participants', 
   const send = (actor: { cookie: string }, userId: string) =>
     call('POST', '/friends/requests', actor, { userId });
   const incoming = async (actor: { cookie: string }) => (await call('GET', '/friends/requests', actor)).json().requests;
+  const outgoing = async (actor: { cookie: string }) => {
+    const response = await call('GET', '/friends/requests/outgoing', actor);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json().requests;
+  };
   const friends = async (actor: { cookie: string }) => (await call('GET', '/friends', actor)).json().friends;
 
   expect((await call('PATCH', '/users/me', bob, { displayName: 'Bobby 100%' })).statusCode).toBe(200);
@@ -50,6 +55,12 @@ it('searches public users and manages friendships only for their participants', 
   const requestPath = `/friends/requests/${pending.id}`;
 
   expect(await incoming(sender)).toEqual([]);
+  expect(await outgoing(sender)).toEqual([{
+    id: pending.id, createdAt: pending.createdAt,
+    recipient: recipient === bob ? bobSummary : { id: alice.id, username: 'friend-alice', displayName: null, avatarUrl: null }
+  }]);
+  expect(await outgoing(recipient)).toEqual([]);
+  expect(await outgoing(carol)).toEqual([]);
   expect(await incoming(recipient)).toEqual([{
     id: pending.id, createdAt: pending.createdAt,
     requestedBy: sender === bob ? bobSummary : { id: alice.id, username: 'friend-alice', displayName: null, avatarUrl: null }
@@ -61,11 +72,14 @@ it('searches public users and manages friendships only for their participants', 
 
   expect((await call('POST', `${requestPath}/decline`, recipient)).statusCode).toBe(200);
   expect(await incoming(recipient)).toEqual([]);
+  expect(await outgoing(sender)).toEqual([]);
   expect((await call('POST', `${requestPath}/accept`, recipient)).statusCode).toBe(404);
   const next = await send(alice, bob.id);
   expect(next.statusCode, next.body).toBe(201);
+  expect(await outgoing(alice)).toMatchObject([{ id: next.json().request.id, recipient: bobSummary }]);
   const acceptPath = `/friends/requests/${next.json().request.id}/accept`;
   expect((await call('POST', acceptPath, bob)).statusCode).toBe(200);
+  expect(await outgoing(alice)).toEqual([]);
   expect(await friends(alice)).toEqual([{ ...bobSummary, onlineStatus: 'offline' }]);
   const presence = await call('GET', `/users/${bob.id}/presence`, alice);
   expect(presence.statusCode).toBe(200);
@@ -85,6 +99,7 @@ it('searches public users and manages friendships only for their participants', 
     ['GET', '/users/search?q=bob'],
     ['POST', '/friends/requests', { userId: bob.id }],
     ['GET', '/friends/requests'],
+    ['GET', '/friends/requests/outgoing'],
     ['POST', acceptPath],
     ['POST', `${requestPath}/decline`],
     ['GET', '/friends'],

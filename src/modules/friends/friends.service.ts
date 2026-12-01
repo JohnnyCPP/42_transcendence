@@ -1,7 +1,17 @@
 import { createRandomToken } from '../../shared/crypto/createRandomToken.js';
 import { badRequest, conflict, notFound } from '../../shared/errors/httpErrors.js';
 import type { UsersService } from '../users/users.service.js';
-import type { FriendPair, FriendsRepository, Friendship } from './friends.repository.js';
+import type { FriendPair, FriendsRepository, Friendship, RequestDirection } from './friends.repository.js';
+
+export interface FriendsPresence {
+  isOnline(userId: string): boolean;
+  notifyFriendRequest(recipientId: string, requestId: string, senderId: string): void;
+}
+
+export const noopFriendsPresence: FriendsPresence = {
+  isOnline: () => false,
+  notifyFriendRequest: () => {},
+};
 
 function orderedPair(firstId: string, secondId: string): FriendPair {
   return firstId < secondId ? { userAId: firstId, userBId: secondId } : { userAId: secondId, userBId: firstId };
@@ -9,7 +19,7 @@ function orderedPair(firstId: string, secondId: string): FriendPair {
 
 export class FriendsService {
   constructor(private readonly repository: FriendsRepository, private readonly users: UsersService,
-    private readonly presence: { isOnline(id: string): boolean } = { isOnline: () => false }) {}
+    private readonly presence: FriendsPresence = noopFriendsPresence) {}
 
   async areFriends(first: string, second: string): Promise<boolean> {
     return (await this.repository.findByPair(orderedPair(first, second)))?.status === 'accepted';
@@ -26,7 +36,10 @@ export class FriendsService {
       id: createRandomToken(16),
       requestedById: senderId
     });
-    if (request) return { ...request, status: 'pending' as const };
+    if (request) {
+      this.presence.notifyFriendRequest(recipientId, request.id, senderId);
+      return { ...request, status: 'pending' as const };
+    }
 
     const existing = await this.repository.findByPair(pair);
     if (existing?.status === 'accepted') throw conflict('You are already friends', 'ALREADY_FRIENDS');
@@ -40,6 +53,15 @@ export class FriendsService {
       id: friendship.id,
       createdAt: friendship.createdAt,
       requestedBy: user
+    }));
+  }
+
+  async listOutgoingRequests(userId: string) {
+    const contacts = await this.listContacts(userId, 'pending', 'outgoing');
+    return contacts.map(({ friendship, user }) => ({
+      id: friendship.id,
+      createdAt: friendship.createdAt,
+      recipient: user
     }));
   }
 
@@ -60,8 +82,8 @@ export class FriendsService {
     }
   }
 
-  private async listContacts(userId: string, status: Friendship['status']) {
-    const friendships = await this.repository.listForUser(userId, status);
+  private async listContacts(userId: string, status: Friendship['status'], direction?: RequestDirection) {
+    const friendships = await this.repository.listForUser(userId, status, direction);
     if (friendships.length === 0) return [];
     const otherUserId = (pair: FriendPair) => pair.userAId === userId ? pair.userBId : pair.userAId;
     const summaries = await this.users.findActiveSummaries(friendships.map(otherUserId));

@@ -7,11 +7,12 @@ export type Friendship = FriendPair & {
   updatedAt: Date;
 };
 export type NewFriendship = Pick<Friendship, 'id' | 'userAId' | 'userBId' | 'requestedById'>;
+export type RequestDirection = 'incoming' | 'outgoing';
 
 export interface FriendsRepository {
   createRequest(request: NewFriendship): Promise<Friendship | null>;
   findByPair(pair: FriendPair): Promise<Friendship | null>;
-  listForUser(userId: string, status: Friendship['status']): Promise<Friendship[]>;
+  listForUser(userId: string, status: Friendship['status'], direction?: RequestDirection): Promise<Friendship[]>;
   resolveRequest(id: string, recipientId: string, action: 'accept' | 'decline'): Promise<boolean>;
   removeFriend(pair: FriendPair): Promise<boolean>;
 }
@@ -31,10 +32,10 @@ export class InMemoryFriendsRepository implements FriendsRepository {
     return this.findPair(pair) ?? null;
   }
 
-  async listForUser(userId: string, status: Friendship['status']): Promise<Friendship[]> {
+  async listForUser(userId: string, status: Friendship['status'], direction: RequestDirection = 'incoming'): Promise<Friendship[]> {
     return [...this.friendships.values()].filter((friendship) =>
       friendship.status === status && includesUser(friendship, userId) &&
-      (status !== 'pending' || friendship.requestedById !== userId)
+      (status !== 'pending' || (friendship.requestedById === userId) === (direction === 'outgoing'))
     ).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
   }
 

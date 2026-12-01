@@ -1,6 +1,42 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { buildApp } from '../../src/app.js';
 
+it('lets a signed-in non-friend read only the public fields of an active profile', async () => {
+  const app = await buildApp();
+  onTestFinished(() => app.close());
+  const { sessionsService, usersRepository, usersService } = app.testContext;
+  const viewer = await usersService.createUser({ username: 'profile-viewer' });
+  const target = await usersService.createUser({
+    username: 'public-profile', displayName: 'Public Profile', email: 'private@example.com'
+  });
+  await usersService.updateProfile(target.id, { bio: 'A public bio' });
+  const { token } = await sessionsService.createSession({ userId: viewer.id });
+  const headers = { cookie: `${process.env.SESSION_COOKIE_NAME ?? 'sid'}=${token}` };
+  const url = `/api/v1/users/${target.id}/profile`;
+
+  expect((await app.inject({ url })).statusCode).toBe(401);
+  const search = await app.inject({ url: '/api/v1/users/search?q=public-profile', headers });
+  expect(search.json().users).toMatchObject([{ id: target.id }]);
+  const response = await app.inject({ url, headers });
+  expect(response.statusCode, response.body).toBe(200);
+  expect(response.json()).toEqual({ user: {
+    id: target.id, username: target.username, displayName: 'Public Profile',
+    avatarUrl: null, bio: 'A public bio', createdAt: target.createdAt.toISOString(), role: 'user'
+  } });
+  expect((await app.inject({ url: `/api/v1/users/${target.id}`, headers })).statusCode).toBe(403);
+  expect((await app.inject({ url: `/api/v1/users/${target.id}/presence`, headers })).statusCode).toBe(404);
+
+  const missing = await app.inject({ url: '/api/v1/users/missing/profile', headers });
+  expect(missing.statusCode).toBe(404);
+  expect(missing.json().error).toBe('USER_NOT_FOUND');
+  for (const status of ['disabled', 'deleted'] as const) {
+    await usersRepository.updateManaged(target.id, { status });
+    const unavailable = await app.inject({ url, headers });
+    expect(unavailable.statusCode).toBe(404);
+    expect(unavailable.json()).toEqual(missing.json());
+  }
+});
+
 it('edits only the current profile and requires recent reauthentication for email', async () => {
   const app = await buildApp();
   onTestFinished(() => app.close());

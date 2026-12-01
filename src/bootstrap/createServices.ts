@@ -3,7 +3,7 @@ import { AuthenticationService } from "../modules/authentication/authentication.
 import { BoardsService } from "../modules/boards/boards.service.js";
 import { CardsService } from "../modules/cards/cards.service.js";
 import { CommentsService } from "../modules/comments/comments.service.js";
-import { FriendsService } from "../modules/friends/friends.service.js";
+import { FriendsService, noopFriendsPresence, type FriendsPresence } from "../modules/friends/friends.service.js";
 import { ListsService } from "../modules/lists/lists.service.js";
 import { OrganizationsService } from "../modules/organizations/organizations.service.js";
 import { PublicApiService } from "../modules/publicApi/publicApi.service.js";
@@ -39,7 +39,7 @@ export	type	Services =
 
 export	function	createServices(repositories: Repositories,
 									boardEvents: BoardEventPublisher = noopBoardEvents,
-									presence: { isOnline(id: string): boolean } = { isOnline: () => false }): Services
+									presence: FriendsPresence = noopFriendsPresence): Services
 {
 	let	apiKeysService;
 	let	authenticationService;

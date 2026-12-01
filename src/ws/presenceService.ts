@@ -16,6 +16,19 @@ export class PresenceService {
   isOnline(id: string): boolean { return this.online.has(id); }
   subscribe(socket: AuthenticatedSocket): void { this.subscribers.add(socket); }
 
+  notifyFriendRequest(recipientId: string, requestId: string, senderId: string): void {
+    const message = JSON.stringify({ type: 'friends:request', requestId, senderId });
+    for (const socket of this.clients.get(recipientId) ?? []) {
+      if (socket.readyState !== socket.OPEN) continue;
+      try {
+        socket.send(message, (error) => { if (error) this.logError(error); });
+      } catch (error) {
+        // The request is already stored. Failed delivery must not change its HTTP result.
+        this.logError(error);
+      }
+    }
+  }
+
   connect(socket: AuthenticatedSocket): void {
     const id = socket.user.id;
     const timer = this.pending.get(id);

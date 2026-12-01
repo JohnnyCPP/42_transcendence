@@ -697,7 +697,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | USER-1 | Self-service profile editing | Update display name, biography, and optional email from `/profile`; email changes require recent reauthentication. | P, G | `UM-STD` |
 | USER-2 | Avatar upload with default fallback | Upload a PNG/JPEG/WebP up to 2 MiB; images are stored in a persistent volume and served under immutable URLs. A generated default is shown when no avatar is set. | P, G | `UM-STD` |
 | USER-3 | Avatar deletion | Remove the current avatar and revert to the default. | P, G | `UM-STD` |
-| USER-4 | Profile page | A `/users/:username` page displays the avatar, display name, biography, join date, role badge, and friends. | G | `UM-STD` |
+| USER-4 | Profile page | `/people/:userId` shows basic profile information and friendship actions. The public profile API provides biography, join date and role for the frontend to integrate. | G, P | `UM-STD` |
 | USER-5 | Friendships | Send, accept, decline, and remove friend requests; view the accepted friends list. Symmetric friendship stored as one row per pair. | P, G | `UM-STD` |
 | USER-6 | Friends-only presence | Online status is visible to accepted friends only, delivered via the WebSocket presence service with `lastSeenAt` persisted as a fallback. | P, R, G | `UM-STD`, `WEB-RT` |
 | USER-7 | Admin user management | `GET /users`, `PATCH /users/:id`, `DELETE /users/:id` allow admins to manage other users; `moderator` can list and read but not mutate. | P, J, G | `UM-RBAC` |
@@ -799,6 +799,12 @@ From **Mi perfil** (`/profile`), signed-in users can edit their display name, bi
 - `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear an optional field. The response contains the updated profile.
 - Sending `email` requires recent reauthentication via `POST /api/v1/reauthenticate` in the same session, including a second factor when enabled. Duplicate email addresses return `409 Conflict`.
 
+#### Public profile
+
+`GET /api/v1/users/:id/profile` accepts the user ID returned by the people search. Any signed-in user can read the public profile of an active account. The response is `{ user: { id, username, displayName, avatarUrl, bio, createdAt, role } }`. The display name, avatar URL, and biography can be null. The join date is an ISO 8601 timestamp. Missing, disabled, and deleted accounts return `404 USER_NOT_FOUND`.
+
+The profile response excludes email and account status. The signed-in user's own profile is available at `GET /api/v1/users/me`. For online status and last-seen time, use `GET /api/v1/users/:id/presence`, which is available to the profile owner and accepted friends.
+
 #### Profile avatar
 
 - `POST /api/v1/users/me/avatar` accepts a single multipart file in the `avatar` field. PNG, JPEG and WebP are supported up to 2 MiB. It returns `201` with the new `avatarUrl` and removes the previous file.
@@ -812,6 +818,10 @@ All endpoints below require an authenticated session. Use `GET /api/v1/users/sea
 1. Send `POST /api/v1/friends/requests` with `{ "userId": "..." }`. A new request returns `201 Created`. A request to yourself returns `400`. An existing pending request in either direction or an accepted friendship returns `409`.
 2. The recipient sees the pending request in `GET /api/v1/friends/requests`. Only the recipient can resolve it with `POST /api/v1/friends/requests/:id/accept` or `POST /api/v1/friends/requests/:id/decline`. Declining deletes the request, so a new request can be sent later.
 3. After acceptance, both users see the friendship and its `onlineStatus` in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`.
+
+The sender can retrieve their pending outgoing requests with `GET /api/v1/friends/requests/outgoing`. The response contains `requests` with `id`, `createdAt` and `recipient` (the recipient's public summary: `id`, `username`, `displayName` and `avatarUrl`). Accepted or declined requests disappear from this list.
+
+After a new request is saved, the server sends `{"type":"friends:request","requestId":"...","senderId":"..."}` to the recipient's authenticated connections on `/ws`. The server routes it by the session user, so the client does not send a user ID or need `subscribe:friends` for this notification. Fetch `GET /api/v1/friends/requests` on connection, on this event and after accepting or declining a request to keep the incoming-request badge in sync. Events are not replayed after reconnecting.
 
 Online status is provided by the WebSocket presence service; `lastSeenAt` is the persisted fallback. An authenticated client should keep a connection to `/ws` open throughout the application and send `{"type":"subscribe:friends"}` after `ready`. It receives `{"type":"friends:presence:state","users":[{"id":"...","status":"online"}]}` followed by `{"type":"friend:presence","userId":"...","status":"offline"}` changes for accepted friends only. After reconnecting, subscribe again to get a fresh snapshot. `GET /api/v1/users/:id/presence` returns status and last-seen time to that user or an accepted friend; `GET /api/v1/friends` also includes `onlineStatus`. Presence is maintained in memory for the single backend process, counts all authenticated sockets, and waits 10 seconds after the last disconnect before reporting offline. After a restart users are offline until they reconnect. A silently broken connection can take the WebSocket heartbeat timeout plus the grace period to appear offline. The global connection and friend/profile UI are frontend work still to be integrated.
 

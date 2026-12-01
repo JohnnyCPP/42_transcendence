@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import type { FriendPair, FriendsRepository, Friendship, NewFriendship } from './friends.repository.js';
+import type { FriendPair, FriendsRepository, Friendship, NewFriendship, RequestDirection } from './friends.repository.js';
 
 export class PrismaFriendsRepository implements FriendsRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -17,12 +17,13 @@ export class PrismaFriendsRepository implements FriendsRepository {
     return this.prisma.friendship.findUnique({ where: { userAId_userBId: pair } });
   }
 
-  listForUser(userId: string, status: Friendship['status']): Promise<Friendship[]> {
+  listForUser(userId: string, status: Friendship['status'], direction: RequestDirection = 'incoming'): Promise<Friendship[]> {
+    const requestedById = direction === 'outgoing' ? userId : { not: userId };
     return this.prisma.friendship.findMany({
       where: {
         status,
         OR: [{ userAId: userId }, { userBId: userId }],
-        requestedById: status === 'pending' ? { not: userId } : undefined
+        requestedById: status === 'pending' ? requestedById : undefined
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }]
     });
