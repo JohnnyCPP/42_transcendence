@@ -49,6 +49,18 @@ export async function registerFriendRoutes(app: FastifyInstance, sessions: Sessi
     }
   }, async (request) => ({ requests: await friends.listRequests(request.currentUser!.id) }));
 
+  api.get('/api/v1/friends/requests/outgoing', {
+    preHandler,
+    schema: {
+      ...commonSchema,
+      summary: 'List outgoing pending friend requests',
+      response: {
+        200: z.object({ requests: z.array(z.object({ id, createdAt: z.date(), recipient: publicUserSchema })) }),
+        401: userErrorSchema
+      }
+    }
+  }, async (request) => ({ requests: await friends.listOutgoingRequests(request.currentUser!.id) }));
+
   for (const action of ['accept', 'decline'] as const) {
     api.post(`/api/v1/friends/requests/:id/${action}`, {
       preHandler,
