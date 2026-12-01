@@ -26,7 +26,6 @@ export function addTaskToColumns(
       id: createTaskId(),
       title,
       priority,
-      completed: columnId === 'col-done',
     };
 
     return { ...column, tasks: [...column.tasks, newTask] };
@@ -170,11 +169,11 @@ export function filterColumnsByQuery(
     tasks: column.tasks.filter((task) => {
       const matchesQuery = task.title.toLowerCase().includes(normalizedQuery);
       const matchesPriority =
-        !filters || filters.priorities.length === 0 || filters.priorities.includes(task.priority);
-      const matchesCompleted =
-        !filters || !filters.showCompletedOnly || task.completed === true;
+        !filters ||
+        filters.priorities.length === 0 ||
+        filters.priorities.includes(task.priority);
 
-      return matchesQuery && matchesPriority && matchesCompleted;
+      return matchesQuery && matchesPriority;
     }),
   }));
 }

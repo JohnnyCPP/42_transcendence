@@ -3,7 +3,6 @@
 import { useCallback, useState } from 'react';
 import { TaskItem, TaskPriority } from '@/types/board';
 import { buildUpdatedTask } from './taskModal.utils';
-import { User } from '@/types/board';
 
 interface TaskFormData {
   title: string;
@@ -11,8 +10,6 @@ interface TaskFormData {
   priority: TaskPriority;
   dueDate: string;
   columnId: string;
-  completed: boolean;
-  assignedUserIds: string[];
 }
 
 interface UseTaskModalSubmitReturn {
@@ -24,13 +21,11 @@ interface UseTaskModalSubmitReturn {
 }
 
 /**
- * Hook specializado para manejar la lógica de envío del formulario
- * Separa validación, transformación y callbacks del componente principal
+ * Validación y envío del formulario del modal de tarea.
  */
 export function useTaskModalSubmit(
   task: TaskItem,
   formData: TaskFormData,
-  users: User[],
   onSave: (updatedTask: TaskItem, newColumnId: string) => Promise<void>,
   onClose: () => void
 ): UseTaskModalSubmitReturn {
@@ -48,7 +43,6 @@ export function useTaskModalSubmit(
 
       if (isSaving) return;
 
-      // Validación
       if (!formData.title.trim()) {
         setTitleError('El título de la tarea es obligatorio.');
         return;
@@ -56,16 +50,12 @@ export function useTaskModalSubmit(
 
       setTitleError(null);
 
-      // Transformación
       const updatedTask = buildUpdatedTask({
         task,
         title: formData.title,
         description: formData.description,
         priority: formData.priority,
         dueDate: formData.dueDate,
-        completed: formData.completed,
-        assignedUserIds: formData.assignedUserIds,
-        users,
       });
 
       setSaveError(null);
@@ -79,7 +69,7 @@ export function useTaskModalSubmit(
         setIsSaving(false);
       }
     },
-    [task, formData, users, onSave, onClose, isSaving]
+    [task, formData, onSave, onClose, isSaving]
   );
 
   return { titleError, clearTitleError, saveError, isSaving, handleSubmit };

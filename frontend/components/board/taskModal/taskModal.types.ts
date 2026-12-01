@@ -5,8 +5,6 @@
  * aquí solo el shape presentacional del modal.
  */
 
-export type { User } from '@/types/board';
-
 /** Comentario listo para pintar (sin lógica de API). */
 export type TaskCommentItem = {
   id: string;

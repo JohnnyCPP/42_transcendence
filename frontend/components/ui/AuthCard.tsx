@@ -34,7 +34,7 @@ export type AuthCardProps = {
  * Shell + card de páginas auth / marketing.
  *
  * Une `uiStyles.authShell`, `authCard`, `pageBadge`, `pageTitle` y `pageLead`.
- * Usado en signup, forgot-password, projects/new y not-found.
+ * Usado en signup, projects/new y not-found.
  * El login usa `authShell` / `authCard` por separado (cabecera propia).
  *
  * @example

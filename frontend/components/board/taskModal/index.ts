@@ -9,7 +9,6 @@ export { default as TaskField } from './TaskField';
 export { default as TaskTitleField } from './TaskTitleField';
 export { default as TaskDescriptionField } from './TaskDescriptionField';
 export { default as TaskPropertiesPanel } from './TaskPropertiesPanel';
-export { default as AssigneeSelector } from './AssigneeSelector';
 export { default as TaskComments } from './TaskComments';
 
 // Hooks personalizados
@@ -22,7 +21,6 @@ export { useTaskComments } from './useTaskComments';
 export { buildUpdatedTask } from './taskModal.utils';
 export { taskPriorityOptions, taskPriorityBadgeClasses } from './taskModal.constants';
 export type {
-  User,
   TaskCommentItem,
   TaskCommentsProps,
   CommentRowProps,

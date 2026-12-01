@@ -7,14 +7,11 @@ import TaskModalForm from './TaskModalForm';
 import { useTaskModalState } from './useTaskModalState';
 import { useTaskModalSubmit } from './useTaskModalSubmit';
 import { useModalKeyboard } from './useModalKeyboard';
-import { User } from '@/types/board';
 
-// Props del modal de edición y detalle de tarea.
 interface TaskModalProps {
   task: TaskItem;
   currentColumnId: string;
   columns: BoardColumn[];
-  users: User[];
   canWrite?: boolean;
   onClose: () => void;
   onSave: (updatedTask: TaskItem, newColumnId: string) => Promise<void>;
@@ -22,55 +19,42 @@ interface TaskModalProps {
 }
 
 /**
- * Modal para editar y ver detalles de una tarea
- * Orchestrador: combina state management, form submission y keyboard shortcuts
- * La lógica compleja está delegada a hooks especializados
+ * Modal para editar y ver detalles de una tarea.
  */
 export default function TaskModal({
   task,
   currentColumnId,
   columns,
-  users,
   canWrite = true,
   onClose,
   onSave,
   onDelete,
 }: TaskModalProps) {
-  // Estado del formulario
   const { formData, updateField } = useTaskModalState(task, currentColumnId);
 
-  // Lógica de envío del formulario
-  const { titleError, clearTitleError, saveError, isSaving, handleSubmit } = useTaskModalSubmit(
-    task,
-    formData,
-    users,
-    onSave,
-    onClose
-  );
+  const { titleError, clearTitleError, saveError, isSaving, handleSubmit } =
+    useTaskModalSubmit(task, formData, onSave, onClose);
 
   const handleTitleChange = (value: string) => {
     if (titleError && value.trim()) {
       clearTitleError();
     }
-
     updateField.setTitle(value);
   };
 
-  // Atajos de teclado (ESC para cerrar)
   useModalKeyboard(onClose);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-outline-variant overflow-hidden flex flex-col max-h-[90vh] z-10 animate-in zoom-in-95 duration-200">
+      <div className="relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-outline-variant bg-white shadow-2xl animate-in zoom-in-95 duration-200">
         <TaskModalHeader onClose={onClose} />
 
         <TaskModalForm
           task={task}
           currentColumnId={currentColumnId}
           columns={columns}
-          users={users}
           canWrite={canWrite}
           formData={formData}
           titleError={titleError}
@@ -81,8 +65,6 @@ export default function TaskModal({
           onColumnChange={updateField.setColumnId}
           onPriorityChange={updateField.setPriority}
           onDueDateChange={updateField.setDueDate}
-          onCompletedChange={updateField.setCompleted}
-          onToggleUser={updateField.toggleUserAssignment}
           onSubmit={handleSubmit}
           onClose={onClose}
           onDelete={onDelete}

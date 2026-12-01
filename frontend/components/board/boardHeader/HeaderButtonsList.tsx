@@ -13,15 +13,11 @@ interface HeaderButtonsListProps {
   onBoardTitleChange?: (title: string) => void;
   filters: BoardFilters;
   onTogglePriority: (priority: TaskPriority) => void;
-  onToggleCompletedOnly: () => void;
   onClearFilters: () => void;
 }
 
 /**
  * Botones de la cabecera: filtros, compartir y menú ⋯ (rename/delete).
- *
- * Los dialogs viven en componentes propios; las mutaciones del board en
- * `BoardCardMenu` / `useBoardActions`.
  */
 export function HeaderButtonsList({
   boardId,
@@ -29,14 +25,12 @@ export function HeaderButtonsList({
   onBoardTitleChange,
   filters,
   onTogglePriority,
-  onToggleCompletedOnly,
   onClearFilters,
 }: HeaderButtonsListProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
 
-  const activeFilterCount =
-    filters.priorities.length + (filters.showCompletedOnly ? 1 : 0);
+  const activeFilterCount = filters.priorities.length;
 
   return (
     <>
@@ -70,7 +64,6 @@ export function HeaderButtonsList({
         isOpen={isFilterOpen}
         filters={filters}
         onTogglePriority={onTogglePriority}
-        onToggleCompletedOnly={onToggleCompletedOnly}
         onClearFilters={onClearFilters}
         onClose={() => setIsFilterOpen(false)}
       />

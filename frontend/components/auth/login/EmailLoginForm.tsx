@@ -2,7 +2,6 @@
 
 import React, { useState, useCallback } from 'react';
 import { LoginCredentials } from '../auth.types';
-import Link from 'next/link';
 import { Button, FormErrorBanner, Icon, uiStyles, cx } from '@/components/ui';
 
 interface EmailLoginFormProps {
@@ -82,17 +81,9 @@ export default function EmailLoginForm({
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <label htmlFor="password" className={uiStyles.formLabel}>
-            Contraseña
-          </label>
-          <Link
-            href="/forgot-password"
-            className="text-xs text-primary hover:text-primary-container transition-colors"
-          >
-            ¿Olvidaste tu contraseña?
-          </Link>
-        </div>
+        <label htmlFor="password" className={uiStyles.formLabel}>
+          Contraseña
+        </label>
         <div className="relative">
           <input
             id="password"

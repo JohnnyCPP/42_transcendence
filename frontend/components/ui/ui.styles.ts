@@ -34,7 +34,7 @@ export const uiStyles = {
     fullWidth: 'w-full',
     disabled: 'disabled:cursor-not-allowed disabled:opacity-60',
   },
-  /** Campo de texto estándar (login, signup, forgot-password, dialogs…). */
+  /** Campo de texto estándar (login, signup, dialogs…). */
   input:
     'w-full rounded-xl border border-outline-variant bg-surface-bright px-4 py-3 text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20',
   /** Tamaños de Material Symbols Outlined (`Icon`). */

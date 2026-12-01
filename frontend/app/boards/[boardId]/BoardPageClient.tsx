@@ -4,18 +4,16 @@ import { useState, useEffect } from 'react';
 import BoardHeader from '@/components/board/boardHeader';
 import KanbanBoard from '@/components/board/kanbanBoard/KanbanBoard';
 import { getBoard, getBoardColumns } from '@/components/board/boardApi';
-import { EmptyState, InfoDialog } from '@/components/ui';
+import { EmptyState } from '@/components/ui';
 import { BoardColumn, BoardFilters, TaskPriority } from '@/types/board';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireActiveOrg } from '@/components/org';
-import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/apiClient';
 import { useRoles, type BoardAccess } from '@/lib/useRoles';
 
 const initialBoardFilters: BoardFilters = {
   priorities: [],
-  showCompletedOnly: false,
 };
 
 /**
@@ -26,11 +24,9 @@ const initialBoardFilters: BoardFilters = {
  * - Loading/error con `EmptyState` (mismo patrón que dashboard y `/boards`).
  */
 export default function BoardPageClient({ boardId }: { boardId: string }) {
-  const router = useRouter();
   const [access, setAccess] = useState<BoardAccess | null>(null);
-  const { canWriteBoard, canArchiveBoard } = useRoles(access);
+  const { canWriteBoard } = useRoles(access);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isQuickTaskDialogOpen, setIsQuickTaskDialogOpen] = useState(false);
   const [boardFilters, setBoardFilters] = useState<BoardFilters>(initialBoardFilters);
 
   const [boardColumns, setBoardColumns] = useState<BoardColumn[]>([]);
@@ -42,43 +38,43 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   useEffect(() => {
     let cancelled = false;
 
+    async function loadBoard() {
+      setIsLoading(true);
+      setError(null);
+      setAccess(null);
 
-	async function loadBoard() {
+      try {
+        const [board, columns, permissions] = await Promise.all([
+          getBoard(boardId),
+          getBoardColumns(boardId),
+          apiFetch<{ access: BoardAccess }>(`/boards/${boardId}/access`),
+        ]);
+        if (!cancelled) {
+          setBoardTitle(board.name);
+          setBoardColumns(columns);
+          setAccess(permissions.access);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : 'Error al cargar el tablero'
+          );
+          setBoardTitle(null);
+          setBoardColumns([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
 
-		setIsLoading(true);
-		setError(null);
-		setAccess(null);
-
-		try {
-			const [board, columns, permissions] = await Promise.all([getBoard(boardId), getBoardColumns(boardId), apiFetch<{ access: BoardAccess }>(`/boards/${boardId}/access`)]);
-			if (!cancelled) {
-				setBoardTitle(board.name);
-				setBoardColumns(columns);
-				setAccess(permissions.access);
-			}
-		} catch (err) {
-			if (!cancelled) {
-				setError(err instanceof Error ? err.message : 'Error al cargar el tablero');
-				setBoardTitle(null);
-				setBoardColumns([]);
-			}
-		} finally {
-			if (!cancelled) {
-				setIsLoading(false);
-			}
-		}
-
-	}
-	void loadBoard();
+    void loadBoard();
 
     return () => {
       cancelled = true;
     };
   }, [boardId]);
-
-  const handleOpenNewTaskModal = () => {
-    setIsQuickTaskDialogOpen(true);
-  };
 
   const handleTogglePriority = (priority: TaskPriority) => {
     setBoardFilters((prev) => ({
@@ -89,13 +85,6 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
     }));
   };
 
-  const handleToggleCompletedOnly = () => {
-    setBoardFilters((prev) => ({
-      ...prev,
-      showCompletedOnly: !prev.showCompletedOnly,
-    }));
-  };
-
   const handleClearFilters = () => {
     setBoardFilters(initialBoardFilters);
   };
@@ -103,11 +92,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   return (
     <ProtectedRoute>
       <RequireActiveOrg>
-        <AppShell
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onOpenNewTaskModal={canWriteBoard ? handleOpenNewTaskModal : undefined}
-        >
+        <AppShell searchQuery={searchQuery} onSearchChange={setSearchQuery}>
           <div data-board-id={boardId} className="contents">
             <BoardHeader
               boardId={boardId}
@@ -115,14 +100,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
               onBoardTitleChange={setBoardTitle}
               filters={boardFilters}
               onTogglePriority={handleTogglePriority}
-              onToggleCompletedOnly={handleToggleCompletedOnly}
               onClearFilters={handleClearFilters}
             />
-            {/* {canArchiveBoard && <button className="self-end mx-6 text-error" onClick={async () => {
-              if (!window.confirm('¿Archivar este tablero?')) return;
-              try { await apiFetch(`/boards/${boardId}`, { method: 'DELETE' }); router.push('/boards'); }
-              catch (e) { setError(e instanceof Error ? e.message : 'No se pudo archivar el tablero'); }
-            }}>Eliminar tablero</button>} */}
 
             {isLoading ? (
               <EmptyState
@@ -138,8 +117,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
               />
             ) : (
               <KanbanBoard
-				canWrite={canWriteBoard}
-				boardId={boardId}
+                canWrite={canWriteBoard}
+                boardId={boardId}
                 initialColumns={boardColumns}
                 searchQuery={searchQuery}
                 filters={boardFilters}
@@ -147,13 +126,6 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
             )}
           </div>
         </AppShell>
-
-        <InfoDialog
-          isOpen={isQuickTaskDialogOpen}
-          title="Crear tarea rápida"
-          description="Puedes crear nuevas tareas desde el botón + de cada columna para mantener el flujo dentro del tablero."
-          onClose={() => setIsQuickTaskDialogOpen(false)}
-        />
       </RequireActiveOrg>
     </ProtectedRoute>
   );

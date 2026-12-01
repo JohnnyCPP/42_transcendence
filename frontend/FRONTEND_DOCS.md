@@ -11,7 +11,7 @@ No forma parte del entregable funcional; sirve para onboarding, handoff y defens
 
 - El usuario abre el navegador → ve pantallas (login, dashboard, tablero…).
 - Auth, workspaces (orgs + miembros), boards, **kanban (lists/cards/priority)**, 2FA, perfil (UI) y RBAC hablan con el **backend** (o dejan contrato listo si el endpoint aún falta).
-- Quedan mocks puntuales (assignees del modal, widgets de actividad/velocidad del dashboard).
+- Sin mocks de producto: lo que se muestra está cableado al API (notificaciones UI en espera de módulo WEB-NOTIF).
 
 En una frase: **Next.js pinta la UI; el backend guarda usuarios, sesión, workspaces, boards, listas, cards y seguridad de cuenta.**
 
@@ -33,7 +33,7 @@ En una frase: **Next.js pinta la UI; el backend guarda usuarios, sesión, worksp
 | **Cookie HttpOnly** | Cookie de sesión que el JS **no** puede leer; el navegador la envía solo en cada petición. Más seguro que guardar un token en `localStorage`. |
 | **`localStorage`** | Almacén del navegador que persiste datos entre recargas (aquí: id del workspace activo). Visible al JS (no sirve para secretos). |
 | **JWT** | JSON Web Token: cadena firmada que a veces se guarda en el cliente para auth. **Aquí no lo usamos en el front**; la sesión va por cookie. |
-| **Mock** | Datos inventados en el front para demos UI (p. ej. `mockUsers`, Activity/Velocity) cuando el API aún no cubre ese caso. |
+| **Mock** | Datos inventados en el front. En este producto se evitan: si no hay API, la UI no se muestra. |
 | **Endpoint** | URL concreta del backend que hace una acción (`POST /api/v1/login`, `GET /api/v1/organizations`). |
 | **Rewrite / proxy** | El front llama a `/api/...` y Next **reenvía** esa petición a Fastify **conservando** el prefijo `/api`. El navegador solo habla con Next. |
 | **CORS** | Regla del navegador que bloquea peticiones entre orígenes distintos. Aquí no hace falta pelear con CORS: el proxy hace que API y UI sean el mismo origen. |
@@ -51,7 +51,7 @@ En una frase: **Next.js pinta la UI; el backend guarda usuarios, sesión, worksp
 | **Modal / Dialog** | Ventana superpuesta sobre la página (confirmar borrar, filtrar, etc.). |
 | **ESLint** | Herramienta que avisa de errores / malas prácticas en el código (`npm run lint`). |
 | **TypeScript `strict`** | Modo del compilador más exigente con tipos (menos `any` silenciosos). |
-| **Placeholder (pantalla)** | UI ya visible pero **sin** lógica/API real detrás (ej. forgot-password). |
+| **Placeholder (pantalla)** | UI visible sin API detrás. Se evita en el producto cerrado. |
 
 ### App Router (lo mínimo)
 
@@ -143,7 +143,6 @@ frontend/
 ├── app/                 # Rutas (URLs) y layout raíz
 ├── components/          # UI por dominio (auth, org, boards, board, layout…)
 │   └── ui/              # Primitivos + ui.styles.ts (Button, EmptyState…)
-├── data/                # Mocks residuales (p. ej. mockUsers para assignees)
 ├── lib/                 # apiClient, securityApi, profileApi, useRoles
 ├── types/               # Tipos compartidos (ej. board / filtros kanban)
 ├── next.config.ts       # Rewrite /api → Fastify (INTERNAL_API_URL)
@@ -172,7 +171,6 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | `/projects/new` | `app/projects/new/page.tsx` | Crear board vía `POST .../boards` (si `canCreateBoard`). **Protegida** + `RequireActiveOrg`. |
 | `/login` | `app/login/page.tsx` | Login real (backend). Pública. |
 | `/signup` | `app/signup/page.tsx` | Registro real (backend). Pública. |
-| `/forgot-password` | `app/forgot-password/page.tsx` | Placeholder (no hay API aún). Pública. |
 | `/privacy` | `app/privacy/page.tsx` | Política de privacidad (mandatory). Pública. |
 | `/terms` | `app/terms/page.tsx` | Términos de servicio (mandatory). Pública. |
 | *(cualquier ruta inválida)* | `app/not-found.tsx` | Página 404. |
@@ -246,7 +244,7 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 ### `dashboard/`
 - Barrel `index.ts` + `dashboard.types.ts`.
 - `DashboardHero`, `BoardCard`.
-- `ActivityFeed`, `VelocityWidget` — **UI mock** (no hay API de actividad/métricas; se mantienen para demo/corrección).
+- Dashboard: hero + tableros activos (sin widgets mock de actividad/velocidad).
 
 ### `ui/` — primitivos y estilos compartidos
 - `ui.styles.ts` — constantes Tailwind (`uiStyles`) + helper `cx` (ver §17).
@@ -316,7 +314,12 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 
 **BE existe, FE parcial o sin UI:** comentarios de card, miembros de board, reorder de columnas; `GET …/recovery-codes/remaining` (solo usado al redirigir tras login, sin contador en settings).
 
-**Fuera de la app de sesión (otros módulos):** `/api/v1/public/*`, `/api/v1/api-keys`. Friends: sin API ni UI (pendiente de aclarar si es módulo propio o = members).
+**Fuera de la app de sesión (otros módulos):** `/api/v1/public/*`, `/api/v1/api-keys`.
+
+**People / friends (épica 13 FE):** UI en `/people` + `/people/[userId]`; cliente `components/people/peopleApi.ts`.
+Cableado: `GET /users/search`, `GET/POST/DELETE /friends…`, accept/decline.
+Pendiente BE: listado de solicitudes salientes; perfil público genérico (`GET /users/:id` sigue siendo mod/admin).
+Presencia live de amigos (WS `subscribe:friends`): fuera de este FE por ahora (`online` llega en `GET /friends`).
 
 Body auth: `username` + `password` (+ `email` opcional en register). **Sin JWT en localStorage.**  
 Kanban: `components/board/boardApi.ts` + mappers; handlers en `useKanbanHandlers`.
@@ -379,7 +382,7 @@ Auth login/signup: contenedor + vista + formulario.
 
 ### C) Mock → real por etapas
 Auth, orgs/workspace (incl. miembros), boards, lists/cards (con **priority**), 2FA y RBAC de board ya van al API.  
-Mocks residuales: assignees (`mockUsers`), Activity/Velocity del dashboard.
+Sin mocks residuales de producto. Notificaciones: stub en header a la espera del módulo.
 
 ### D) Layout compuesto
 `AppShell` + `header/` + `sidebar/`.
@@ -416,7 +419,7 @@ No hay librerías extra de clases: solo el helper `cx`.
 | Borrar tarea | `DELETE /cards/:id` (archive) |
 
 ### Aún local / limitado
-- **Assignees**: solo UI (`mockUsers` en el modal).
+- Assignees / checklist / labels: sin UI hasta que existan rutas BE.
 - **Priority**: **sí** persistida en BE; filtros de prioridad en header son locales.
 - **`commentsCount`**: campo UI opcional; **no** hay CRUD de comentarios en el FE (BE: `/cards/:id/comments`).
 - **Reorder de listas**: BE tiene `POST .../lists/reorder`; la UI aún no mueve columnas.
@@ -437,21 +440,21 @@ No hay librerías extra de clases: solo el helper `cx`.
 
 - Añadir miembro por username: `POST /organizations/:id/members` con `{ username, role }`.
 
-- Perfil propio: UI `/profile` + `GET/PATCH /users/me` (`displayName`, `bio` y `email`).
+- Perfil propio: UI `/profile` + `GET/PATCH /users/me` (`displayName`, `bio` y `email`) + avatar.
+- People / friends: `/people` (buscar, amigos, solicitudes) cableado a API; salientes en caché de sesión hasta endpoint BE.
 
-### Funcional en UI (mock, stub o sin API completa)
-- Widgets Activity / Velocity del dashboard
-- Assignees del modal (`mockUsers`)
-- Forgot-password (solo pantalla)
-- Privacy, Terms, 404
+### Funcional limitado / en espera
+- Notificaciones (header): stub hasta WEB-NOTIF
+- Privacy, Terms, 404 (estáticos OK)
 - Share board: copiar URL
-- Comentarios de card: sin UI de CRUD
-- Contador de recovery codes restantes: **no** en settings (opcional); login usa `…/remaining` solo para redirigir si ≤1
+- Contador de recovery codes restantes: **no** en settings (opcional)
+- Perfil público `/people/[userId]`: solo amigo o solicitud entrante
 
 ### Pendiente de cablear / decidir
 - Reorder de listas (`POST …/lists/reorder`) + UI
-- Miembros de board + comentarios de card
-- Friends (¿módulo amigos o = members?). Sin API ni UI hasta aclarar
+- Miembros de board
+- Solicitudes salientes (endpoint BE) + presencia WS de amigos (otro owner)
+- Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)
 - Tests de auth / utils kanban
 
@@ -498,7 +501,6 @@ No hay librerías extra de clases: solo el helper `cx`.
 | Kanban (API + mappers) | `components/board/boardApi.ts`, `boardApi.types.ts`, `mapBoardApi.ts` |
 | Kanban (UI/handlers) | `kanbanBoard/`, `boardHeader/`, `kanbanColumn/`, `taskModal/` |
 | Legal / 404 | `app/privacy/`, `app/terms/`, `app/not-found.tsx` |
-| Mock assignees | `data/mockBoardData.ts` (`mockUsers`) |
 | Tokens / kanban CSS | `app/globals.css` |
 | Estilos UI reutilizados | `components/ui/ui.styles.ts` + §17 |
 | Primitivos UI | `components/ui/` (`Button`, `Icon`, `EmptyState`, `FormErrorBanner`, `AuthCard`, dialogs…) |
@@ -561,7 +563,7 @@ Envuelve un icono Material Symbols. Props: `name` (ej. `"close"`), `size` (`sm`�
 Caja con borde discontinuo (dashed) + icono + título/descripción. Sirve para “cargando…”, “error” o “aún no hay datos”. El `children` es un hueco para un botón/enlace opcional.
 
 #### `AuthCard`
-Plantilla de páginas públicas: fondo centrado (`authShell`) + tarjeta blanca (`authCard`) + badge opcional + título. Signup, forgot-password, crear proyecto y 404 la usan. Login monta el shell/card a mano porque tiene cabecera propia.
+Plantilla de páginas públicas: fondo centrado (`authShell`) + tarjeta blanca (`authCard`) + badge opcional + título. Signup, crear proyecto y 404 la usan. Login monta el shell/card a mano porque tiene cabecera propia.
 
 #### Dialogs
 - `Dialog` — modal base (overlay, título, cerrar).
@@ -608,7 +610,7 @@ Banner de error de formulario (borde + icono). Acepta `error` nulo (no renderiza
 | Área | Qué usa |
 |------|---------|
 | Dialogs | `Button`, `TextInput`, `Icon` |
-| Login / signup / forgot-password / projects/new / 404 | `AuthCard`, `Button` / `buttonClassName`, `TextInput`, `uiStyles` |
+| Login / signup / projects/new / 404 | `AuthCard`, `Button` / `buttonClassName`, `TextInput`, `uiStyles` |
 | boards / dashboard / workspace / profile | `EmptyState`, `pageContent` / kicker / title / lead, `surfaceCard` |
 | BoardHeader, ColumnHeader, TaskCard, KanbanBoard | `Button`, `Icon`, `dropdownItem*`, `EmptyState` |
 
@@ -646,4 +648,4 @@ Si alguien propone instalarlas (u otro cambio de este sistema): se habla en equi
 
 ---
 
-*Última actualización: hub org en `/workspace/settings` (miembros + add-member UI); `/profile` + `profileApi`; `/security` → redirect; 2FA solo en `/settings` (sin contador de recovery codes en UI); gates `useRoles` org; edición de perfil vía `GET/PATCH /users/me`; friends TBD.*
+*Última actualización: eliminados mocks (assignees, Activity/Velocity), forgot-password y favorite board; notificaciones en espera; people/friends cableado.*

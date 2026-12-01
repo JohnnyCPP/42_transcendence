@@ -15,11 +15,9 @@ interface TaskPropertiesPanelProps {
   columnId: string;
   priority: TaskPriority;
   dueDate: string;
-  completed: boolean;
   onColumnChange: (value: string) => void;
   onPriorityChange: (value: TaskPriority) => void;
   onDueDateChange: (value: string) => void;
-  onCompletedChange: (value: boolean) => void;
 }
 
 export default function TaskPropertiesPanel({
@@ -27,19 +25,17 @@ export default function TaskPropertiesPanel({
   columnId,
   priority,
   dueDate,
-  completed,
   onColumnChange,
   onPriorityChange,
   onDueDateChange,
-  onCompletedChange,
 }: TaskPropertiesPanelProps) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-surface-container-low rounded-lg border border-surface-container-highest">
+    <div className="grid grid-cols-1 gap-4 rounded-lg border border-surface-container-highest bg-surface-container-low p-4 md:grid-cols-2">
       <TaskField label="Lista / estado">
         <select
           value={columnId}
           onChange={(event) => onColumnChange(event.target.value)}
-          className="w-full text-[13px] font-medium bg-white text-on-surface border border-outline-variant rounded-md px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full rounded-md border border-outline-variant bg-white px-3 py-1.5 text-[13px] font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
         >
           {columns.map((column) => (
             <option key={column.id} value={column.id}>
@@ -52,8 +48,10 @@ export default function TaskPropertiesPanel({
       <TaskField label="Prioridad">
         <select
           value={priority}
-          onChange={(event) => onPriorityChange(event.target.value as TaskPriority)}
-          className={`w-full text-[13px] font-semibold border rounded-md px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary ${taskPriorityBadgeClasses[priority]}`}
+          onChange={(event) =>
+            onPriorityChange(event.target.value as TaskPriority)
+          }
+          className={`w-full rounded-md border px-3 py-1.5 text-[13px] font-semibold focus:outline-none focus:ring-2 focus:ring-primary ${taskPriorityBadgeClasses[priority]}`}
         >
           {taskPriorityOptions.map((option) => (
             <option key={option} value={option}>
@@ -69,21 +67,9 @@ export default function TaskPropertiesPanel({
           value={dueDate}
           onChange={(event) => onDueDateChange(event.target.value)}
           placeholder="Ej. 15 Oct"
-          className="w-full text-[13px] font-medium bg-white text-on-surface border border-outline-variant rounded-md px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full rounded-md border border-outline-variant bg-white px-3 py-1.5 text-[13px] font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </TaskField>
-
-      <div className="flex items-center gap-3 pt-4">
-        <label className="flex items-center gap-2 text-[13px] font-medium text-on-surface cursor-pointer">
-          <input
-            type="checkbox"
-            checked={completed}
-            onChange={(event) => onCompletedChange(event.target.checked)}
-            className="w-4 h-4 rounded text-primary focus:ring-primary cursor-pointer"
-          />
-          Marcar como completada
-        </label>
-      </div>
     </div>
   );
 }
