@@ -21,6 +21,13 @@ export	interface	CardsRepository
 	archive(cardId: string, expectedListId: string): Promise<Card>;
 }
 
+// Optimistic locking (Story 9.3): without a version the write is not checked.
+export	function	assertCardVersion(current: number, expected: number | undefined): void
+{
+	if (expected !== undefined && expected !== current)
+		throw conflict("Card was changed by someone else. Reload and try again.", "CARD_VERSION_CONFLICT");
+}
+
 export	class	InMemoryCardsRepository	implements	CardsRepository
 {
 	private	readonly	cards = new Map<string, Card>();
@@ -43,6 +50,7 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 			description: input.description?.trim() || null,
 			position: cards.length ? Math.max(...cards.map((item) => item.position)) + 1000 : 1000,
 			dueDate: input.dueDate ?? null,
+			version: 0,
 
 			createdAt: now,
 			updatedAt: now,
@@ -78,7 +86,9 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 
 		card = this.cards.get(input.cardId);
 		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
+		assertCardVersion(card.version, input.version);
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
+		card.version += 1;
 		card.title = input.title?.trim() ?? card.title;
 		card.priority = input.priority ?? card.priority;
 		card.description = input.description === undefined ? card.description : input.description?.trim() || null;
@@ -94,8 +104,10 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 
 		card = this.cards.get(input.cardId);
 		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
+		assertCardVersion(card.version, input.version);
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
-		targetCards = this.getActiveCards(input.targetListId);
+		targetCards = this.getActiveCards(input.targetListId).filter((item) => item.id !== card.id);
+		card.version += 1;
 		card.listId = input.targetListId;
 		card.position = targetCards.length ? Math.max(...targetCards.map((item) => item.position)) + 1000 : 1000;
 		card.updatedAt = new Date();
@@ -110,6 +122,7 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 		card.archivedAt = new Date();
+		card.version += 1;
 		card.updatedAt = new Date();
 		return card;
 	}

@@ -104,11 +104,12 @@ export async function createCard(
  */
 export async function updateList(
   listId: string,
-  name: string
+  name: string,
+  version?: number
 ): Promise<ApiList> {
   const data = await apiFetch<{ list: ApiList }>(`/lists/${listId}`, {
     method: 'PATCH',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, version }),
   });
   return data.list;
 }
@@ -124,7 +125,8 @@ export async function updateCard(
   title: string,
   description?: string | null,
   dueDate?: string | null,
-  priority?: TaskPriority
+  priority?: TaskPriority,
+  version?: number
 ): Promise<ApiCard> {
   const data = await apiFetch<{ card: ApiCard }>(`/cards/${cardId}`, {
     method: 'PATCH',
@@ -133,6 +135,7 @@ export async function updateCard(
       description: description ?? null,
       dueDate: dueDate ?? null,
       priority,
+      version,
     }),
   });
   return data.card;
@@ -145,11 +148,12 @@ export async function updateCard(
  */
 export async function moveCard(
   cardId: string,
-  targetListId: string
+  targetListId: string,
+  version?: number
 ): Promise<ApiCard> {
   const data = await apiFetch<{ card: ApiCard }>(`/cards/${cardId}/move`, {
     method: 'POST',
-    body: JSON.stringify({ targetListId }),
+    body: JSON.stringify({ targetListId, version }),
   });
   return data.card;
 }

@@ -264,6 +264,27 @@ On the board page, every change goes through one path. Events from other users a
 
 Moving or creating cards uses a single database transaction with a per-list advisory lock, and `@@unique([listId, position])` with retries as a safety net, so concurrent moves never produce duplicate positions. `npm run test:cards:integration` checks it against a temporary PostgreSQL container: it moves several cards to the same list at once and verifies that every position is unique and that each move publishes its event.
 
+#### Concurrent edits (Story 9.3)
+
+Every card and list has a `version` number that starts at 0 and goes up by one with every change: edit, move, rename, reorder or archive. Clients send the version they last saw with a change (`PATCH /cards/:cardId`, `POST /cards/:cardId/move` and `PATCH /lists/:listId` accept an optional `version` in the body). The repository locks the row (`SELECT ... FOR UPDATE`), compares the version and writes the change in the same transaction, so of two requests made from the same version only the first one is applied. The second one gets `409` with `CARD_VERSION_CONFLICT` or `LIST_VERSION_CONFLICT`, and nothing is written.
+
+**Conflict resolution policy:**
+
+- **Same card or list, with a version (the board page always sends it):** the first write wins; the server's lock order decides which one is first. The other user gets 409. The board page refetches the board, so both users see the same state within the time of one request, and the task modal keeps what the user typed and says that someone else changed the task. The user reopens the task, which now shows the other change, and saves again.
+- **Same card or list, without a version (the public API or older clients):** last write wins. Each write is applied and published, in order: the second edit gets the next version and its `card:updated` event replaces the first one on every client. Fields that one request does not send are not touched, so two edits of different fields both survive.
+- **Different cards, even in the same list:** both changes succeed. Moves into a list are serialized by its advisory lock, so each card gets its own position, and both events reach every client.
+- **Reordering lists:** `POST /boards/:boardId/lists/reorder` rewrites every position in one transaction, first to temporary negative values and then to the final ones, so the active `(board_id, position)` index never sees a duplicate. If any step fails, PostgreSQL rolls the whole transaction back and the positions stay as they were. Two reorders at the same time run one after the other; the last one wins.
+- **Out-of-order events:** `applyBoardEvent` ignores a card or list event with a lower version than the one the page already shows, for example a WebSocket event that arrives after the REST response of a newer change, or a change replayed on top of a newer snapshot after a reconnection.
+
+No unique-constraint error (`P2002`) reaches the user in any of these cases: position collisions are prevented by the locks and retried as a last resort, and a stale write ends as a 409. `npm run test:cards:integration` checks every case with two users and two WebSocket clients against a temporary PostgreSQL container (`test/integration/concurrency.postgres.test.ts`), including a reorder that fails half-way through.
+
+**Known limitations:**
+
+- There is no edit history: a rejected edit is not stored. The user who gets the 409 still has the text in the open task modal and can save it again on top of the new version.
+- Archiving a card or a list does not take a version, so archiving wins over an edit that is in progress; that edit then gets `404`.
+- Renaming a list sends the version the page shows when the rename is confirmed, so it only protects against changes that have not reached the page yet. The rename dialog does not show errors; after a 409 the board is refetched and keeps the other rename.
+- Moves always append the card to the bottom of the target list, also when the target is the same list: there is no drag-and-drop reordering of cards yet.
+
 #### Real-time resilience
 
 Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to sleep. The board page recovers on its own:
@@ -271,14 +292,14 @@ Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to 
 - **Reconnection:** when the socket closes, `useBoardSocket` retries with exponential backoff (1 s, 2 s, 4 s ... up to 30 s). Each delay is multiplied by a random factor between 0.5 and 1 (jitter), so clients do not all reconnect at the same moment after a restart. The counter goes back to 1 s once a connection opens. While it retries, `BoardPresence` shows that the real-time connection is down.
 - **No retry without a session:** a close with code `4401` is not retried, because the session will not come back by itself. Leaving the board closes the socket with `1000` and cancels any pending retry.
 - **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:list`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline. See the frontend follow-up below for races between the refetch, REST responses, and live events.
-- **Concurrent writes:** a card mutation that was authorized against an outdated list returns `409 CARD_MOVED`; reload the card before retrying. Board events are published after the database transaction without a revision number, so concurrent mutations can be delivered out of commit order. The current client may temporarily display stale state until a REST refresh; ordered/versioned event delivery remains future work.
+- **Concurrent writes:** a card mutation that was authorized against an outdated list returns `409 CARD_MOVED`, and a change made from an old `version` returns `409 CARD_VERSION_CONFLICT` or `LIST_VERSION_CONFLICT` (see Concurrent edits above). The board page refetches the board after any 409. Events can still arrive out of commit order, but each one carries the card or list `version`, and the page ignores the older ones.
 - **Server cleanup:** a socket is removed from every board room as soon as its `close` event fires, and the other members get `presence:left` within milliseconds. This covers closing or reloading a tab, the browser crashing, and the proxy losing the connection. A connection that dies silently (no TCP close, for example a suspended laptop) only fires `close` once the heartbeat below detects it, so it is removed after 60 to 90 seconds.
 
 **Frontend board synchronization**
 
 - **REST responses no longer overwrite live changes (Story 9.2).** `useKanbanHandlers.ts` turns every successful REST mutation into a board event and applies it on the current state with the same ID-based logic as WebSocket events, so a change from another user that arrives while a request is pending is kept, and a change is never added twice.
 - **A reconnect snapshot no longer overwrites live changes (Story 9.2).** While the refetch after a reconnection is in flight, `useBoardSync.ts` records every change it applies and applies them again on top of the snapshot when it arrives. A snapshot is ignored if another refetch started, the socket closed again or the user left the board.
-- **Ordering changes to the same item (still open).** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
+- **Ordering changes to the same item (Story 9.3).** Cards and lists carry a `version` in REST responses, snapshots and events. `applyBoardEvent` ignores an event older than what the page shows, and edits send the version they started from, so they cannot overwrite a change they have not seen.
 
 To check it, open a board and restart the backend with `docker compose restart fastify`: the page shows that it is reconnecting, comes back on its own, and DevTools → Network shows a new `/ws` and the REST requests of the refetch. To check the resync, open the same board in two windows, set one of them offline in DevTools for a few seconds while creating a card in the other one, and then go back online: the card appears after the reconnection.
 
@@ -744,6 +765,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | RT-7 | Reconnection and resync | Clients reconnect with backoff, resubscribe, refetch board state through the REST API, and apply events idempotently. | G, R | `WEB-RT`, `WEB-COLLAB` |
 | RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
 | RT-9 | Live board mutations | Events carry `entityId`, `actorUserId` and `timestamp`; the socket that made the change is skipped (`X-Socket-Id`); REST results and live events go through the same idempotent `applyBoardEvent`, also during a resync. | R | `WEB-RT`, `WEB-COLLAB` |
+| RT-10 | Concurrent edits | Cards and lists carry a `version`; a write made from an old version gets `409` and the page refetches; older events are ignored; tested with two users against PostgreSQL. | R | `WEB-RT`, `WEB-COLLAB` |
 
 ### Public API
 
@@ -892,11 +914,11 @@ This table shows that every claimed module is backed by at least one feature abo
 | Module | Points | Backing features |
 |---|---|---|
 | `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
-| `WEB-RT` | 2 | RT-1 through RT-9; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-RT` | 2 | RT-1 through RT-10; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
 | `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
-| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9 |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
 | `UM-2FA` | 1 | 2FA-1 through 2FA-5 |
@@ -1103,7 +1125,7 @@ Install backend dependencies with `npm ci`. Use a Node.js version supported by V
 | `npm run test:integration` | HTTP integration tests using in-memory repositories; PostgreSQL tests are excluded. |
 | `npm run test:rbac` | The in-memory RBAC route suite. |
 | `npm run test:2fa:integration` | 2FA lifecycle with a temporary PostgreSQL container on a randomly assigned localhost port. |
-| `npm run test:cards:integration` | Concurrent card creation and moves, and their WebSocket events, with a temporary PostgreSQL container on a randomly assigned localhost port. |
+| `npm run test:cards:integration` | Concurrent card creation and moves, concurrent edits by two users (versions, conflicts, reorder rollback), and their WebSocket events, with a temporary PostgreSQL container on a randomly assigned localhost port. |
 | `npm run test:rbac:integration` | RBAC with a temporary Compose stack and PostgreSQL; the test image uses Node 22 and does not download a browser. |
 | `npm run test:coverage` | Unit coverage. |
 | `npm run test:integration:coverage` | Coverage for the in-memory HTTP integration suite. |

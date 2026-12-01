@@ -89,6 +89,7 @@ export default function KanbanBoard({
     columns,
     selectedColumnId,
     applyEvent,
+    resync,
     onSelectedTaskChange: setSelectedTask,
     onSelectedColumnIdChange: setSelectedColumnId,
   });

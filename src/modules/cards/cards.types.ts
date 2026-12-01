@@ -13,6 +13,7 @@ export	type	Card = {
 	description: string | null;
 	position: number;
 	dueDate: Date | null;
+	version: number;
 
 	createdAt: Date;
 	updatedAt: Date;
@@ -39,6 +40,8 @@ export	type	UpdateCardInput = {
 	priority?: CardPriority;
 	description?: string | null;
 	dueDate?: Date | null;
+	// Versión que el cliente vio por última vez; si ya no es la actual, 409.
+	version?: number;
 };
 
 export	type	MoveCardInput = {
@@ -46,6 +49,7 @@ export	type	MoveCardInput = {
 	cardId: string;
 	actorUserId: string;
 	targetListId: string;
+	version?: number;
 };
 
 export	type	ArchiveCardInput = {
@@ -65,6 +69,7 @@ export	const	cardSchema = z.object({
 	description: z.string().nullable(),
 	position: z.number().int(),
 	dueDate: z.date().nullable(),
+	version: z.number().int(),
 
 	createdAt: z.date(),
 	updatedAt: z.date(),
@@ -75,6 +80,16 @@ export	const	cardErrorSchema = z.object({
 	error: z.string(),
 	message: z.string()
 });
+
+// Optimistic locking (Story 9.3). Optional, so older clients keep working:
+// without it the request applies on top of whatever the card is now.
+const	expectedVersion = z.number().int().min(0).optional()
+	.describe("The card version the client last saw. If the card changed since, the request fails with 409 `CARD_VERSION_CONFLICT`.");
+
+const	versionConflict = cardErrorSchema.describe(
+	"`CARD_VERSION_CONFLICT`: the card changed since the given `version`. " +
+	"`CARD_MOVED`: the card moved while the request was in progress. Reload the card and retry."
+);
 
 const	commonSessionErrors = {
 	401: cardErrorSchema.describe("Authentication required."),
@@ -163,7 +178,8 @@ export	const	updateCardDocs = {
 
 	description:
 		"Partially updates a card. Only provided fields are changed. " +
-		"The caller must have `write` access to the list containing the card.",
+		"The caller must have `write` access to the list containing the card. " +
+		"Every change increases the card `version`; send the version you last saw to avoid overwriting someone else's edit.",
 
 	params: z.object({
 		cardId: z.string().min(1)
@@ -173,14 +189,15 @@ export	const	updateCardDocs = {
 		title: z.string().trim().min(1).max(200).optional(),
 		priority: z.enum(cardPriorities).optional(),
 		description: z.string().trim().max(5000).optional().nullable(),
-		dueDate: z.coerce.date().nullable().optional()
+		dueDate: z.coerce.date().nullable().optional(),
+		version: expectedVersion
 	}),
 
 	response: {
 		200: z.object({ card: cardSchema }).describe("The updated card."),
 		...commonSessionErrors,
 		403: cardErrorSchema.describe("Observers have read-only access."),
-		409: cardErrorSchema.describe("The card moved while the request was in progress; reload and retry.")
+		409: versionConflict
 	}
 } as const;
 
@@ -191,7 +208,8 @@ export	const	moveCardDocs = {
 	summary: "Move a card to another list",
 
 	description:
-		"Moves the card to the bottom of the target list. " +
+		"Moves the card to the bottom of the target list (also within the same list). " +
+		"Concurrent moves are serialized per list, so each card gets its own position. " +
 		"The caller must have `write` access to both the source list and the target list. " +
 		"Positioning is computed server-side; clients do not specify a position.",
 
@@ -200,14 +218,15 @@ export	const	moveCardDocs = {
 	}),
 
 	body: z.object({
-		targetListId: z.string().min(1)
+		targetListId: z.string().min(1),
+		version: expectedVersion
 	}),
 
 	response: {
 		200: z.object({ card: cardSchema }).describe("The moved card, with its new `listId` and `position`."),
 		...commonSessionErrors,
 		403: cardErrorSchema.describe("Observers have read-only access."),
-		409: cardErrorSchema.describe("The card moved while the request was in progress; reload and retry.")
+		409: versionConflict
 	}
 } as const;
 

@@ -2,7 +2,7 @@ import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { conflict, notFound } from "../../shared/errors/httpErrors.js";
 import type { Card, CreateCardInput, MoveCardInput, UpdateCardInput } from "./cards.types.js";
-import type { CardsRepository } from "./cards.repository.js";
+import { assertCardVersion, type CardsRepository } from "./cards.repository.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
 
 	/**
@@ -161,11 +161,12 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 	async	update(input: UpdateCardInput, expectedListId: string): Promise<Card>
 	{
 		return this.prisma.$transaction(async (tx) => {
-		await lockActiveCard(tx, input.cardId, expectedListId);
+		await lockActiveCard(tx, input.cardId, expectedListId, input.version);
 		const row = await tx.card.update({
 
 			where: { id: input.cardId },
 			data: {
+				version: { increment: 1 },
 				title: input.title?.trim(),
 				priority: input.priority,
 				description: input.description === undefined ? undefined : input.description?.trim() || null,
@@ -184,7 +185,7 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 			let	row;
 
 			await lockActiveLists(tx, [expectedListId, input.targetListId]);
-			await lockActiveCard(tx, input.cardId, expectedListId);
+			await lockActiveCard(tx, input.cardId, expectedListId, input.version);
 			await tx.$queryRaw`
 				select 1 as locked
 				from (select pg_advisory_xact_lock(hashtext(${`card-position:${input.targetListId}`}))) acquired
@@ -204,7 +205,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 				where: { id: input.cardId },
 				data: {
 					listId: input.targetListId,
-					position: (last?.position ?? 0) + 1000
+					position: (last?.position ?? 0) + 1000,
+					version: { increment: 1 }
 				}
 			});
 			return mapCard(row);
@@ -217,7 +219,7 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 		await lockActiveCard(tx, cardId, expectedListId);
 		const row = await tx.card.update({
 			where: { id: cardId },
-			data: { archivedAt: new Date() }
+			data: { archivedAt: new Date(), version: { increment: 1 } }
 		});
 		return mapCard(row);
 		});
@@ -235,11 +237,15 @@ async function lockActiveLists(tx: Prisma.TransactionClient, ids: string[]): Pro
 }
 
 // Serialize mutations of the same card and reject stale, pre-authorized locations.
-async function lockActiveCard(tx: Prisma.TransactionClient, cardId: string, expectedListId: string): Promise<void>
+// With the row locked, the version check and the write that increases it are
+// atomic: of two requests with the same version, only the first one passes.
+async function lockActiveCard(tx: Prisma.TransactionClient, cardId: string, expectedListId: string,
+							  expectedVersion?: number): Promise<void>
 {
 	await tx.$queryRaw`SELECT id FROM cards WHERE id = ${cardId} FOR UPDATE`;
-	const card = await tx.card.findFirst({ where: { id: cardId, archivedAt: null }, select: { listId: true } });
+	const card = await tx.card.findFirst({ where: { id: cardId, archivedAt: null }, select: { listId: true, version: true } });
 	if (!card) throw notFound("Card not found", "CARD_NOT_FOUND");
+	assertCardVersion(card.version, expectedVersion);
 	if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 }
 
@@ -254,6 +260,7 @@ function	mapCard(row: {
 	description: string | null;
 	position: number;
 	dueDate: Date | null;
+	version: number;
 
 	createdAt: Date;
 	updatedAt: Date;

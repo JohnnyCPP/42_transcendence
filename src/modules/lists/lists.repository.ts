@@ -1,4 +1,4 @@
-import { badRequest } from "../../shared/errors/httpErrors.js";
+import { badRequest, conflict } from "../../shared/errors/httpErrors.js";
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
 import { paginateArray } from "../../shared/pagination.js";
 import type { BoardList, CreateListInput, ReorderListsInput, UpdateListInput } from "./lists.types.js";
@@ -19,6 +19,13 @@ export	interface	ListsRepository
 	reorder(input: ReorderListsInput): Promise<BoardList[]>;
 
 	archive(listId: string, boardId: string): Promise<BoardList>;
+}
+
+// Optimistic locking (Story 9.3): without a version the write is not checked.
+export	function	assertListVersion(current: number, expected: number | undefined): void
+{
+	if (expected !== undefined && expected !== current)
+		throw conflict("List was changed by someone else. Reload and try again.", "LIST_VERSION_CONFLICT");
 }
 
 export	class	InMemoryListsRepository	implements	ListsRepository
@@ -42,6 +49,7 @@ export	class	InMemoryListsRepository	implements	ListsRepository
 
 			name: input.name.trim(),
 			position: nextPosition,
+			version: 0,
 
 			createdAt: now,
 			updatedAt: now,
@@ -78,7 +86,9 @@ export	class	InMemoryListsRepository	implements	ListsRepository
 		list = this.lists.get(input.listId);
 		if (!list || list.archivedAt)
 			throw new Error("List not found");
+		assertListVersion(list.version, input.version);
 		list.name = input.name?.trim() ?? list.name;
+		list.version += 1;
 		list.updatedAt = new Date();
 		return list;
 	}
@@ -96,6 +106,7 @@ export	class	InMemoryListsRepository	implements	ListsRepository
 		{
 			list = this.lists.get(listId)!;
 			list.position = (index + 1) * 1000;
+			list.version += 1;
 			list.updatedAt = now;
 		});
 		return this.getActiveLists(input.boardId);
@@ -109,6 +120,7 @@ export	class	InMemoryListsRepository	implements	ListsRepository
 		if (!list || list.boardId !== boardId || list.archivedAt)
 			throw new Error("List not found");
 		list.archivedAt = new Date();
+		list.version += 1;
 		list.updatedAt = new Date();
 		return list;
 	}

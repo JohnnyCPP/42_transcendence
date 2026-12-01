@@ -178,6 +178,8 @@ model BoardList {
 
   name       String
   position   Int
+  // Optimistic locking (Story 9.3): increases on every change of the list.
+  version    Int       @default(0)
 
   cards      Card[]
   board      Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
@@ -220,6 +222,8 @@ model Card {
   description String?
   position    Int
   dueDate     DateTime?      @map("due_date")
+  // Optimistic locking (Story 9.3): increases on every change of the card.
+  version     Int            @default(0)
 
   assignees   CardAssignee[]
   comments    Comment[]

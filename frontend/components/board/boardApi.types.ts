@@ -24,6 +24,8 @@ export type ApiList = {
   boardId: string;
   name: string;
   position: number;
+  /** Sube con cada cambio de la lista (Story 9.3). */
+  version: number;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
@@ -39,6 +41,8 @@ export type ApiCard = {
   description: string | null;
   position: number;
   dueDate: string | null;
+  /** Sube con cada cambio de la tarjeta (Story 9.3). */
+  version: number;
   createdById: string;
   createdAt: string;
   updatedAt: string;
