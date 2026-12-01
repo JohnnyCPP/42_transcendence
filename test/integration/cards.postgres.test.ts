@@ -129,7 +129,7 @@ describe("card positions under concurrency with PostgreSQL", () => {
 
 					if (message.type === "ready")
 						socket.send(JSON.stringify({ type: "subscribe:board", boardId }));
-					if (message.type === "presence:state")
+					if (message.type === "presence:list")
 						subscribed();
 					if (message.type === "card:moved")
 						moved.push(message);

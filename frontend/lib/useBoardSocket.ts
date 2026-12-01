@@ -15,7 +15,14 @@ import type { ApiCard, ApiList } from '@/components/board/boardApi.types';
  *   llama a `onReconnect` para que la página recargue el tablero por REST.
  * - No reconecta si el servidor cierra con 4401 (sesión no válida).
  */
-export type PresenceUser = { id: string; username: string; displayName: string | null };
+export type PresenceUser = {
+  id: string;
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  /** Cuándo abrió el tablero (ISO); se mantiene aunque abra más pestañas. */
+  joinedAt: string;
+};
 
 export type BoardEvent =
   | { type: 'card:created'; boardId: string; card: ApiCard }
@@ -28,9 +35,10 @@ export type BoardEvent =
 
 type ServerMessage =
   | BoardEvent
-  | { type: 'ready'; user: PresenceUser }
-  | { type: 'presence:state'; boardId: string; users: PresenceUser[] }
-  | { type: 'presence:joined' | 'presence:left'; boardId: string; user: PresenceUser }
+  | { type: 'ready'; user: Omit<PresenceUser, 'joinedAt'> }
+  | { type: 'presence:list'; boardId: string; users: PresenceUser[] }
+  | { type: 'presence:joined'; boardId: string; user: PresenceUser }
+  | { type: 'presence:left'; boardId: string; userId: string }
   | { type: 'error'; code: string; message: string; boardId?: string };
 
 export type SocketStatus = 'connecting' | 'open' | 'reconnecting' | 'unauthorized';
@@ -76,7 +84,7 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
         case 'ready':
           socket?.send(JSON.stringify({ type: 'subscribe:board', boardId }));
           return;
-        case 'presence:state':
+        case 'presence:list':
           setStatus('open');
           setPresentUsers(message.users);
           // Ya estamos en la sala: lo que pase a partir de aquí llega por
@@ -92,7 +100,7 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
           );
           return;
         case 'presence:left':
-          setPresentUsers((users) => users.filter((user) => user.id !== message.user.id));
+          setPresentUsers((users) => users.filter((user) => user.id !== message.userId));
           return;
         case 'error':
           console.warn('[ws]', message.code, message.message);

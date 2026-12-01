@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import BoardHeader from '@/components/board/boardHeader';
 import KanbanBoard from '@/components/board/kanbanBoard/KanbanBoard';
+import BoardPresence, { type BoardPresenceState } from '@/components/board/boardPresence/BoardPresence';
 import { getBoard, getBoardColumns } from '@/components/board/boardApi';
 import { EmptyState, InfoDialog } from '@/components/ui';
 import { BoardColumn, BoardFilters, TaskPriority } from '@/types/board';
@@ -38,6 +39,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const [boardTitle, setBoardTitle] = useState<string | null>(null);
+  // La conexión vive en KanbanBoard; aquí solo se guarda para la cabecera.
+  const [presence, setPresence] = useState<BoardPresenceState | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +51,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
 		setIsLoading(true);
 		setError(null);
 		setAccess(null);
+		setPresence(null);
 
 		try {
 			const [board, columns, permissions] = await Promise.all([getBoard(boardId), getBoardColumns(boardId), apiFetch<{ access: BoardAccess }>(`/boards/${boardId}/access`)]);
@@ -117,6 +121,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
               onTogglePriority={handleTogglePriority}
               onToggleCompletedOnly={handleToggleCompletedOnly}
               onClearFilters={handleClearFilters}
+              presence={presence && <BoardPresence {...presence} />}
             />
             {canArchiveBoard && <button className="self-end mx-6 text-error" onClick={async () => {
               if (!window.confirm('¿Archivar este tablero?')) return;
@@ -143,6 +148,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
                 initialColumns={boardColumns}
                 searchQuery={searchQuery}
                 filters={boardFilters}
+                onPresenceChange={setPresence}
               />
             )}
           </div>

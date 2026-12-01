@@ -1,9 +1,13 @@
 /**
- * Salas por tablero y presencia.
+ * Salas por tablero y presencia (Épica 5, Story 9.1).
  *
- * Cada tablero tiene una sala con los sockets suscritos. Un usuario puede
- * tener varias pestañas (varios sockets) en la misma sala: solo se anuncia
- * presence:joined con su primer socket y presence:left cuando se va el último.
+ * Cada tablero tiene una sala con quién lo está viendo, guardada por usuario:
+ * Map<boardId, Map<userId, { user, joinedAt, sockets }>>. Un usuario con
+ * varias pestañas (varios sockets) en el mismo tablero es una sola presencia:
+ * presence:joined sale con su primer socket y presence:left con el último.
+ *
+ * Todo vive en memoria del proceso: tras reiniciar el backend no hay nadie
+ * presente hasta que los navegadores reconectan y se vuelven a suscribir.
  *
  * Además guarda todos los sockets conectados (estén o no en una sala), que el
  * heartbeat (heartbeat.ts) recorre para detectar conexiones muertas.
@@ -12,13 +16,20 @@
  * listas y tarjetas y llegan a todos los suscritos al tablero.
  */
 import { toPublicProfile } from "./types.js";
-import type { AuthenticatedSocket, PublicProfile } from "./types.js";
+import type { AuthenticatedSocket, PresenceUser } from "./types.js";
 import type { BoardEvent, BoardEventPublisher } from "./boardEvents.js";
+
+type	BoardPresence = {
+	user: PresenceUser;
+	sockets: Set<AuthenticatedSocket>;
+};
+
+type	Room = Map<string, BoardPresence>;
 
 export	class	BoardRooms implements BoardEventPublisher
 {
 	readonly	sockets = new Set<AuthenticatedSocket>();
-	private		rooms = new Map<string, Set<AuthenticatedSocket>>();
+	private		rooms = new Map<string, Room>();
 
 	add(socket: AuthenticatedSocket): void
 	{
@@ -28,32 +39,45 @@ export	class	BoardRooms implements BoardEventPublisher
 	join(boardId: string, socket: AuthenticatedSocket): void
 	{
 		let	room = this.rooms.get(boardId);
+		let	presence;
 
 		if (!room)
 		{
-			room = new Set();
+			room = new Map();
 			this.rooms.set(boardId, room);
 		}
-		if (room.has(socket))
+		presence = room.get(socket.user.id);
+		if (presence?.sockets.has(socket))
 			return;
-		const	wasPresent = this.isUserInRoom(room, socket.user.id);
+		const	isNewUser = !presence;
 
-		room.add(socket);
-		socket.send(JSON.stringify({ type: "presence:state", boardId, users: this.presentUsers(room) }));
-		if (!wasPresent)
-			this.sendToRoom(boardId, { type: "presence:joined", boardId, user: toPublicProfile(socket.user) }, socket);
+		if (!presence)
+		{
+			presence = {
+				user: { ...toPublicProfile(socket.user), joinedAt: new Date().toISOString() },
+				sockets: new Set<AuthenticatedSocket>()
+			};
+			room.set(socket.user.id, presence);
+		}
+		presence.sockets.add(socket);
+		// La lista solo al que entra; el aviso a los demás solo si es un usuario nuevo.
+		socket.send(JSON.stringify({ type: "presence:list", boardId, users: [...room.values()].map((entry) => entry.user) }));
+		if (isNewUser)
+			this.sendToRoom(boardId, { type: "presence:joined", boardId, user: presence.user }, socket.user.id);
 	}
 
 	leave(boardId: string, socket: AuthenticatedSocket): void
 	{
 		const	room = this.rooms.get(boardId);
+		const	presence = room?.get(socket.user.id);
 
-		if (!room || !room.delete(socket))
+		if (!room || !presence || !presence.sockets.delete(socket) || presence.sockets.size > 0)
 			return;
+		room.delete(socket.user.id);
 		if (room.size === 0)
 			this.rooms.delete(boardId);
-		else if (!this.isUserInRoom(room, socket.user.id))
-			this.sendToRoom(boardId, { type: "presence:left", boardId, user: toPublicProfile(socket.user) });
+		else
+			this.sendToRoom(boardId, { type: "presence:left", boardId, userId: socket.user.id });
 	}
 
 	remove(socket: AuthenticatedSocket): void
@@ -68,32 +92,17 @@ export	class	BoardRooms implements BoardEventPublisher
 		this.sendToRoom(boardId, { ...event, boardId });
 	}
 
-	private	sendToRoom(boardId: string, message: object, except?: AuthenticatedSocket): void
+	private	sendToRoom(boardId: string, message: object, exceptUserId?: string): void
 	{
 		const	room = this.rooms.get(boardId);
 		const	json = JSON.stringify(message);
 
 		if (!room)
 			return;
-		for (const socket of room)
-			if (socket !== except && socket.readyState === socket.OPEN)
-				socket.send(json);
-	}
-
-	private	isUserInRoom(room: Set<AuthenticatedSocket>, userId: string): boolean
-	{
-		for (const socket of room)
-			if (socket.user.id === userId)
-				return true;
-		return false;
-	}
-
-	private	presentUsers(room: Set<AuthenticatedSocket>): PublicProfile[]
-	{
-		const	users = new Map<string, PublicProfile>();
-
-		for (const socket of room)
-			users.set(socket.user.id, toPublicProfile(socket.user));
-		return [...users.values()];
+		for (const [userId, presence] of room)
+			if (userId !== exceptUserId)
+				for (const socket of presence.sockets)
+					if (socket.readyState === socket.OPEN)
+						socket.send(json);
 	}
 }
