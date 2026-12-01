@@ -4,15 +4,11 @@ import { HeaderButtonsList } from './HeaderButtonsList';
 import { HeaderTitle } from './HeaderTitle';
 
 interface BoardHeaderProps {
-  /** Id del board (para el enlace de compartir y mutaciones). */
   boardId: string;
-  /** Nombre del board desde `GET /boards/:id`; null mientras carga. */
   boardTitle: string | null;
-  /** Actualiza el título en la página padre tras un rename exitoso. */
   onBoardTitleChange?: (title: string) => void;
   filters: BoardFilters;
   onTogglePriority: (priority: TaskPriority) => void;
-  onToggleCompletedOnly: () => void;
   onClearFilters: () => void;
   /** Quién está viendo el tablero (pila de avatares), junto al título. */
   presence?: ReactNode;
@@ -27,7 +23,6 @@ export default function BoardHeader({
   onBoardTitleChange,
   filters,
   onTogglePriority,
-  onToggleCompletedOnly,
   onClearFilters,
   presence,
 }: BoardHeaderProps) {
@@ -44,7 +39,6 @@ export default function BoardHeader({
         onBoardTitleChange={onBoardTitleChange}
         filters={filters}
         onTogglePriority={onTogglePriority}
-        onToggleCompletedOnly={onToggleCompletedOnly}
         onClearFilters={onClearFilters}
       />
     </div>

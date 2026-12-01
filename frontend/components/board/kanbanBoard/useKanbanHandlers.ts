@@ -111,23 +111,36 @@ export function useKanbanHandlers({
   /**
    * Persiste la edición de una card y, si cambia de columna, la mueve.
    *
-   * 1) `PATCH /cards/:id` (`updateCard`)
-   * 2) si `newColumnId !== selectedColumnId` → `POST .../move` (`moveCard`)
-   * 3) aplica la card que devuelve el servidor como `card:updated` o `card:moved`
+   * Si hay cambio de lista: primero `moveCard` y luego `updateCard`.
+   * Así el `card:updated` del WS ya lleva el listId nuevo y no pisa el move.
+   * Luego se aplica un único evento local con el estado final.
    */
   const handleSaveTask = useCallback(
     async (
       updatedTask: TaskItem,
       newColumnId: string
     ): Promise<void> => {
-      const card = await updateCard( updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority);
+      let cardId = updatedTask.id;
+
+      if (newColumnId !== selectedColumnId) {
+        const movedCard = await moveCard(cardId, newColumnId);
+        cardId = movedCard.id;
+      }
+
+      const card = await updateCard(
+        cardId,
+        updatedTask.title,
+        updatedTask.description,
+        updatedTask.dueDate,
+        updatedTask.priority
+      );
 
       if (newColumnId === selectedColumnId) {
         applyEvent({ type: 'card:updated', boardId, card });
         return;
       }
-      const movedCard = await moveCard(card.id, newColumnId);
-      applyEvent({ type: 'card:moved', boardId, card: movedCard, fromListId: selectedColumnId });
+
+      applyEvent({ type: 'card:moved', boardId, card, fromListId: selectedColumnId });
     },
     [boardId, selectedColumnId, applyEvent]
   );

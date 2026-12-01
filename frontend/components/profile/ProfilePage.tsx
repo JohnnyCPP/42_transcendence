@@ -24,21 +24,32 @@ const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
 };
 
-function ProfileHeader() {
+function ProfileHeader({ isEditing }: { isEditing: boolean }) {
   return (
     <section className="space-y-2">
       <p className={uiStyles.pageKicker}>Cuenta</p>
       <h1 className={uiStyles.pageTitle}>Mi perfil</h1>
       <p className={`max-w-2xl ${uiStyles.pageLead}`}>
-        Actualiza tu nombre visible, biografía y correo.
+        {isEditing
+          ? 'Actualiza tu nombre visible, biografía y correo. El username no se puede cambiar desde aquí.'
+          : 'Consulta tus datos de cuenta. Puedes editarlos o gestionar amigos desde Personas.'}
       </p>
-      <Link
-        href="/settings"
-        className={buttonClassName({ variant: 'ghost', size: 'sm' })}
-      >
-        <Icon name="security" size="sm" />
-        Ir a ajustes de seguridad
-      </Link>
+      <div className="flex flex-wrap gap-2">
+        <Link
+          href="/people"
+          className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+        >
+          <Icon name="group" size="sm" />
+          Personas
+        </Link>
+        <Link
+          href="/settings"
+          className={buttonClassName({ variant: 'ghost', size: 'sm' })}
+        >
+          <Icon name="security" size="sm" />
+          Ir a ajustes de seguridad
+        </Link>
+      </div>
     </section>
   );
 }
@@ -51,7 +62,12 @@ function ProfileAvatar({ user, avatarUrl }: { user: AuthUser; avatarUrl: string 
 
   return (
     <div className="flex flex-wrap items-center gap-4">
-      <UserAvatar username={user.username} displayName={displayName} avatarUrl={avatarUrl} className="h-16 w-16 text-xl" />
+      <UserAvatar
+        username={user.username}
+        displayName={displayName}
+        avatarUrl={avatarUrl}
+        className="h-16 w-16 text-xl"
+      />
       <div className="min-w-0 space-y-1">
         <p className="truncate text-lg font-semibold text-on-surface">
           {displayName}
@@ -60,25 +76,78 @@ function ProfileAvatar({ user, avatarUrl }: { user: AuthUser; avatarUrl: string 
           @{user.username}
         </p>
         {roleLabel && (
-          <p className="text-xs font-medium uppercase tracking-wide text-on-surface-variant">
-            Rol: {roleLabel}
-          </p>
+          <p className="text-xs text-on-surface-variant">Rol: {roleLabel}</p>
         )}
       </div>
     </div>
   );
 }
 
-interface ProfileFormProps {
-  form: ReturnType<typeof useProfileForm>;
+/**
+ * Vista de solo lectura del perfil propio.
+ */
+function ProfileView({
+  user,
+  avatarUrl,
+  bio,
+  onEdit,
+}: {
+  user: AuthUser;
+  avatarUrl: string | null;
+  bio: string;
+  onEdit: () => void;
+}) {
+  return (
+    <section className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}>
+      <ProfileAvatar user={user} avatarUrl={avatarUrl} />
+
+      <div className="space-y-3">
+        <div>
+          <p className={uiStyles.formLabel}>Username</p>
+          <p className="text-sm text-on-surface">@{user.username}</p>
+        </div>
+        <div>
+          <p className={uiStyles.formLabel}>Nombre visible</p>
+          <p className="text-sm text-on-surface">{user.name?.trim() || '—'}</p>
+        </div>
+        <div>
+          <p className={uiStyles.formLabel}>Correo</p>
+          <p className="text-sm text-on-surface">{user.email?.trim() || '—'}</p>
+        </div>
+        <div>
+          <p className={uiStyles.formLabel}>Biografía</p>
+          <p className="whitespace-pre-wrap text-sm text-on-surface">
+            {bio.trim() || '—'}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 pt-2">
+        <Button type="button" variant="primary" onClick={onEdit} className="gap-2">
+          <Icon name="edit" size="sm" />
+          Editar perfil
+        </Button>
+      </div>
+    </section>
+  );
 }
 
+type ProfileFormState = ReturnType<typeof useProfileForm>;
+
 /**
- * Formulario de perfil del usuario autenticado.
+ * Formulario de edición: username solo lectura, displayName / bio / email.
  */
-export function ProfileForm({ form }: ProfileFormProps) {
+function ProfileForm({
+  form,
+  onCancel,
+}: {
+  form: ProfileFormState;
+  onCancel: () => void;
+}) {
   if (!form.user || !form.profile) {
-    return form.error ? <FormErrorBanner error={form.error} /> : (
+    return form.error ? (
+      <FormErrorBanner error={form.error} />
+    ) : (
       <p className="text-sm text-on-surface-variant">
         Cargando datos de la sesión…
       </p>
@@ -122,8 +191,11 @@ export function ProfileForm({ form }: ProfileFormProps) {
         onChange={form.setEmail}
         placeholder="tu@correo.com"
       />
+
       <div className="space-y-1">
-        <label htmlFor="profile-bio" className={uiStyles.formLabel}>Biografía</label>
+        <label htmlFor="profile-bio" className={uiStyles.formLabel}>
+          Biografía
+        </label>
         <textarea
           id="profile-bio"
           name="bio"
@@ -152,6 +224,14 @@ export function ProfileForm({ form }: ProfileFormProps) {
           )}
           {form.isSaving ? 'Guardando…' : 'Guardar cambios'}
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={form.isSaving}
+          onClick={onCancel}
+        >
+          Cancelar
+        </Button>
       </div>
     </form>
   );
@@ -159,22 +239,45 @@ export function ProfileForm({ form }: ProfileFormProps) {
 
 /**
  * Página de perfil del usuario autenticado (`/profile`).
+ *
+ * Modos: vista (default) y edición. Persistencia: `PATCH /me`.
  */
 export function ProfilePage() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
   const form = useProfileForm();
 
   return (
     <ProtectedRoute>
       <AppShell searchQuery={searchQuery} onSearchChange={setSearchQuery}>
         <div className={`${uiStyles.pageContent} space-y-8`}>
-          <ProfileHeader />
-          <ProfileForm form={form} />
-          {form.profile && (
-            <AvatarEditor avatarUrl={form.profile.avatarUrl} onChange={form.handleAvatarChange} />
-          )}
-          {form.needsReauthentication && (
-            <ReauthSection onSuccess={form.handleReauthenticated} />
+          <ProfileHeader isEditing={isEditing} />
+          {!form.user || !form.profile ? (
+            form.error ? (
+              <FormErrorBanner error={form.error} />
+            ) : (
+              <p className="text-sm text-on-surface-variant">
+                Cargando datos de la sesión…
+              </p>
+            )
+          ) : isEditing ? (
+            <>
+              <ProfileForm form={form} onCancel={() => setIsEditing(false)} />
+              <AvatarEditor
+                avatarUrl={form.profile.avatarUrl}
+                onChange={form.handleAvatarChange}
+              />
+              {form.needsReauthentication && (
+                <ReauthSection onSuccess={form.handleReauthenticated} />
+              )}
+            </>
+          ) : (
+            <ProfileView
+              user={form.user}
+              avatarUrl={form.profile.avatarUrl}
+              bio={form.bio}
+              onEdit={() => setIsEditing(true)}
+            />
           )}
         </div>
       </AppShell>
