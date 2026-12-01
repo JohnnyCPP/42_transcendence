@@ -186,11 +186,18 @@ export function useKanbanHandlers({
   const handleAddColumn = useCallback(
     async (title: string): Promise<void> => {
       const list = await createList(boardId, title.trim());
-      onColumnsChange((current) => [
-        ...current,
-        { id: list.id, title: list.name, tasks: [] },
-      ]);
+	  const newColumn = { id: list.id, title: list.name, tasks: [] };
+      onColumnsChange((current) => {
+        if (current.some((column) => column.id === newColumn.id)) {
+          return current;
+        }
+        return [...current, newColumn];
+      });
     },
+
+
+
+
     [onColumnsChange, boardId]
   );
 
