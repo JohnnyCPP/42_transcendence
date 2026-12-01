@@ -38,4 +38,26 @@ describe("card priority", () => {
     const defaultCard = await app.inject({ method: "POST", url: `/api/v1/lists/${listId}/cards`, headers: { cookie }, payload: { title: "Existing default" } });
     expect(defaultCard.json().card.priority).toBe("Low");
   });
+
+  it("checks the version on edits and moves, and ignores it when omitted (Story 9.3)", async () => {
+    const send = (method: "PATCH" | "POST", url: string, payload: object) =>
+      app.inject({ method, url: `/api/v1${url}`, headers: { cookie }, payload });
+    const card = (await send("POST", `/lists/${listId}/cards`, { title: "Versioned" })).json().card;
+    expect(card.version).toBe(0);
+
+    const edited = await send("PATCH", `/cards/${card.id}`, { title: "First edit", version: 0 });
+    expect(edited.json().card.version).toBe(1);
+    // A client that still has version 0 cannot overwrite the first edit.
+    const stale = await send("PATCH", `/cards/${card.id}`, { title: "Stale edit", version: 0 });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toBe("CARD_VERSION_CONFLICT");
+    const staleMove = await send("POST", `/cards/${card.id}/move`, { targetListId: listId, version: 0 });
+    expect(staleMove.json().error).toBe("CARD_VERSION_CONFLICT");
+    // Moving within the same list sends the card to the bottom and counts as a change.
+    const moved = await send("POST", `/cards/${card.id}/move`, { targetListId: listId, version: 1 });
+    expect(moved.json().card.version).toBe(2);
+    // Without a version the write is applied: last write wins.
+    const unversioned = await send("PATCH", `/cards/${card.id}`, { title: "Old client" });
+    expect(unversioned.json().card).toMatchObject({ title: "Old client", version: 3 });
+  });
 });

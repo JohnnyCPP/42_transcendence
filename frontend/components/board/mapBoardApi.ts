@@ -9,6 +9,7 @@ export function mapApiCardToTask(apiCard: ApiCard): TaskItem {
     description: apiCard.description ?? undefined,
     dueDate: apiCard.dueDate ?? undefined,
     priority: apiCard.priority,
+    version: apiCard.version,
   };
 }
 
@@ -31,6 +32,7 @@ export function mapApiListToColumn(
     id: apiList.id,
     title: apiList.name,
     tasks,
+    version: apiList.version,
   };
 }
 

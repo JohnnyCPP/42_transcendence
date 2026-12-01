@@ -125,7 +125,8 @@ export	async	function	registerCardRoutes(fastifyInstance: FastifyInstance,
 
 			cardId: request.params.cardId,
 			actorUserId: request.currentUser!.id,
-			targetListId: request.body.targetListId
+			targetListId: request.body.targetListId,
+			version: request.body.version
 		})
 	}));
 

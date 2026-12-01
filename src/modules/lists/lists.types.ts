@@ -7,6 +7,7 @@ export	type	BoardList = {
 
 	name: string;
 	position: number;
+	version: number;
 
 	createdAt: Date;
 	updatedAt: Date;
@@ -27,6 +28,8 @@ export	type	UpdateListInput = {
 	actorUserId: string;
 
 	name?: string;
+	// Versión que el cliente vio por última vez; si ya no es la actual, 409.
+	version?: number;
 };
 
 export	type	ReorderListsInput = {
@@ -43,6 +46,7 @@ export	const	boardListSchema = z.object({
 
 	name: z.string(),
 	position: z.number().int(),
+	version: z.number().int(),
 
 	createdAt: z.date(),
 	updatedAt: z.date(),
@@ -124,21 +128,25 @@ export	const	updateListDocs = {
 
 	description:
 		"Renames a list. Requires write access to the parent board. " +
-		"Returns 404 if the list does not exist or is not accessible to the caller.",
+		"Returns 404 if the list does not exist or is not accessible to the caller. " +
+		"Every change increases the list `version`; send the version you last saw to avoid overwriting someone else's rename.",
 
 	params: z.object({
 		listId: z.string().min(1)
 	}),
 
 	body: z.object({
-		name: z.string().trim().min(1).max(80).optional()
+		name: z.string().trim().min(1).max(80).optional(),
+		version: z.number().int().min(0).optional()
+			.describe("The list version the client last saw. If the list changed since, the request fails with 409 `LIST_VERSION_CONFLICT`.")
 	}),
 
 	response: {
 		200: z.object({ list: boardListSchema }).describe("The updated list."),
 		400: listErrorSchema.describe("Validation error."),
 		401: listErrorSchema.describe("Authentication required."),
-		404: listErrorSchema.describe("List not found or not accessible.")
+		404: listErrorSchema.describe("List not found or not accessible."),
+		409: listErrorSchema.describe("`LIST_VERSION_CONFLICT`: the list changed since the given `version`. Reload it and retry.")
 	},
 
 	security: []

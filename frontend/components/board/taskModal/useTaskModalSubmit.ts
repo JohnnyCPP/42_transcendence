@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { TaskItem, TaskPriority } from '@/types/board';
 import { buildUpdatedTask } from './taskModal.utils';
+import { isConflictError } from '@/lib/apiClient';
 
 interface TaskFormData {
   title: string;
@@ -63,8 +64,13 @@ export function useTaskModalSubmit(
       try {
         await onSave(updatedTask, formData.columnId);
         onClose();
-      } catch {
-        setSaveError('No se pudieron guardar los cambios. Inténtalo de nuevo.');
+      } catch (error) {
+        // Story 9.3: otra persona guardó antes. Lo escrito sigue en el formulario.
+        setSaveError(
+          isConflictError(error)
+            ? 'Otra persona ha cambiado esta tarea mientras la editabas. El tablero ya muestra su versión: copia tus cambios, cierra y vuelve a abrir la tarea.'
+            : 'No se pudieron guardar los cambios. Inténtalo de nuevo.'
+        );
       } finally {
         setIsSaving(false);
       }

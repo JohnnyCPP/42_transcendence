@@ -39,6 +39,14 @@ export class ApiError extends Error {
 
 
 /**
+ * 409: el recurso cambió mientras se editaba (Story 9.3: `CARD_VERSION_CONFLICT`,
+ * `LIST_VERSION_CONFLICT`, `CARD_MOVED`). Hay que recargarlo antes de reintentar.
+ */
+export function isConflictError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409;
+}
+
+/**
  * Id de la conexión WebSocket del tablero abierto (Story 9.2). Se manda en
  * `X-Socket-Id` para que el servidor no devuelva por WebSocket el cambio que
  * esta pestaña acaba de hacer: ya lo pinta con la respuesta REST.

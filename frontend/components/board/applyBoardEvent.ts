@@ -10,6 +10,11 @@ import { mapApiCardToTask } from './mapBoardApi';
  * porque quien hace un cambio lo recibe por REST y también por WebSocket.
  *
  * Función pura: no modifica `columns`, devuelve columnas nuevas.
+ *
+ * Orden (Story 9.3): cada tarjeta y lista lleva un `version` que el servidor
+ * sube en cada cambio. Un evento con una versión menor que la que ya se
+ * muestra es antiguo (por ejemplo, llega por WebSocket después de la
+ * respuesta REST de un cambio posterior) y se ignora.
  */
 export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): BoardColumn[] {
   switch (event.type) {
@@ -18,6 +23,7 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
     case 'card:moved': {
       const current = columns.find((column) => column.tasks.some((task) => task.id === event.card.id));
       const previous = current?.tasks.find((task) => task.id === event.card.id);
+      if (isOlder(event.card.version, previous?.version)) return columns;
       const task = { ...previous, ...mapApiCardToTask(event.card) };
 
       if (!columns.some((column) => column.id === event.card.listId)) return columns;
@@ -43,14 +49,21 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
       }));
     case 'list:created':
       if (columns.some((column) => column.id === event.list.id)) return columns;
-      return [...columns, { id: event.list.id, title: event.list.name, tasks: [] }];
+      return [...columns, { id: event.list.id, title: event.list.name, tasks: [], version: event.list.version }];
     case 'list:updated':
       return columns.map((column) =>
-        column.id === event.list.id ? { ...column, title: event.list.name } : column
+        column.id === event.list.id && !isOlder(event.list.version, column.version)
+          ? { ...column, title: event.list.name, version: event.list.version }
+          : column
       );
     case 'list:deleted':
       return columns.filter((column) => column.id !== event.listId);
   }
+}
+
+/** Sin versión conocida (datos de antes de la 9.3) no se descarta nada. */
+function isOlder(incoming: number | undefined, shown: number | undefined): boolean {
+  return incoming !== undefined && shown !== undefined && incoming < shown;
 }
 
 /**

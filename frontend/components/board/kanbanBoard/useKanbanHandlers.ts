@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import type { BoardEvent } from '@/lib/useBoardSocket';
 import { createCard, createList, updateList, updateCard, moveCard, deleteCard, deleteList } from '../boardApi';
+import { isConflictError } from '@/lib/apiClient';
 
 
 interface UseKanbanHandlersProps {
@@ -13,6 +14,8 @@ interface UseKanbanHandlersProps {
   selectedColumnId: string;
   /** Aplica un cambio confirmado por el API, igual que un evento WebSocket. */
   applyEvent: (event: BoardEvent) => void;
+  /** Recarga el tablero: tras un 409 lo que se ve está desactualizado. */
+  resync: () => void;
   onSelectedTaskChange: (task: TaskItem | null) => void;
   onSelectedColumnIdChange: (columnId: string) => void;
 }
@@ -45,15 +48,28 @@ interface UseKanbanHandlersReturn {
  * (KanbanBoard), siempre sobre el estado actual. Si se usaran las `columns` de
  * antes del `await`, un cambio de otro usuario que llegara mientras tanto se
  * perdería.
+ *
+ * Concurrencia (Story 9.3): las ediciones mandan la `version` que se vio de la
+ * tarjeta o la lista. Si otra persona la cambió antes, el API responde 409:
+ * se recarga el tablero y el error sigue hacia arriba para que la UI avise.
  */
 export function useKanbanHandlers({
   boardId,
   columns,
   selectedColumnId,
   applyEvent,
+  resync,
   onSelectedTaskChange,
   onSelectedColumnIdChange,
 }: UseKanbanHandlersProps): UseKanbanHandlersReturn {
+  const reloadOnConflict = useCallback(
+    (error: unknown): never => {
+      if (isConflictError(error)) resync();
+      throw error;
+    },
+    [resync]
+  );
+
   /**
    * Crea una card en el API y la añade a la columna.
    *
@@ -120,29 +136,24 @@ export function useKanbanHandlers({
       updatedTask: TaskItem,
       newColumnId: string
     ): Promise<void> => {
-      let cardId = updatedTask.id;
+      try {
+        // `updatedTask.version` es la del momento en que se abrió el modal.
+        let version = updatedTask.version;
 
-      if (newColumnId !== selectedColumnId) {
-        const movedCard = await moveCard(cardId, newColumnId);
-        cardId = movedCard.id;
+        if (newColumnId !== selectedColumnId) {
+          const movedCard = await moveCard(updatedTask.id, newColumnId, version);
+          version = movedCard.version;
+        }
+        // Con la versión que dejó el move: si otro cambió la card entre medias, 409.
+        const card = await updateCard(updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority, version);
+
+        if (newColumnId === selectedColumnId) applyEvent({ type: 'card:updated', boardId, card });
+        else applyEvent({ type: 'card:moved', boardId, card, fromListId: selectedColumnId });
+      } catch (error) {
+        reloadOnConflict(error);
       }
-
-      const card = await updateCard(
-        cardId,
-        updatedTask.title,
-        updatedTask.description,
-        updatedTask.dueDate,
-        updatedTask.priority
-      );
-
-      if (newColumnId === selectedColumnId) {
-        applyEvent({ type: 'card:updated', boardId, card });
-        return;
-      }
-
-      applyEvent({ type: 'card:moved', boardId, card, fromListId: selectedColumnId });
     },
-    [boardId, selectedColumnId, applyEvent]
+    [boardId, selectedColumnId, applyEvent, reloadOnConflict]
   );
 
   /**
@@ -153,10 +164,14 @@ export function useKanbanHandlers({
    */
   const handleDeleteTask = useCallback(
     async (taskId: string, columnId: string): Promise<void> => {
-      await deleteCard(taskId);
+      try {
+        await deleteCard(taskId);
+      } catch (error) {
+        reloadOnConflict(error);
+      }
       applyEvent({ type: 'card:deleted', boardId, cardId: taskId, listId: columnId });
     },
-    [boardId, applyEvent]
+    [boardId, applyEvent, reloadOnConflict]
   );
 
   /**
@@ -179,10 +194,15 @@ export function useKanbanHandlers({
    */
   const handleRenameColumn = useCallback(
     async (columnId: string, title: string): Promise<void> => {
-      const list = await updateList(columnId, title.trim());
-      applyEvent({ type: 'list:updated', boardId, list });
+      const version = columns.find((column) => column.id === columnId)?.version;
+      try {
+        const list = await updateList(columnId, title.trim(), version);
+        applyEvent({ type: 'list:updated', boardId, list });
+      } catch (error) {
+        reloadOnConflict(error);
+      }
     },
-    [boardId, applyEvent]
+    [boardId, columns, applyEvent, reloadOnConflict]
   );
 
   /**
