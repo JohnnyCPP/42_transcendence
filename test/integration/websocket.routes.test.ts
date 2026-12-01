@@ -46,6 +46,7 @@ describe("websocket", () => {
 	let	ownerCookie: string;
 	let	ownerId: string;
 	let	memberCookie: string;
+	let	memberId: string;
 	let	strangerCookie: string;
 	let	boardId: string;
 	let	orgId: string;
@@ -59,6 +60,7 @@ describe("websocket", () => {
 		const	member = await app.testContext.usersService.createUser({ username: "ws-member" });
 		const	stranger = await app.testContext.usersService.createUser({ username: "ws-stranger" });
 		ownerId = owner.id;
+		memberId = member.id;
 		ownerCookie = `${cookieName}=${(await app.testContext.sessionsService.createSession({ userId: owner.id })).token}`;
 		memberCookie = `${cookieName}=${(await app.testContext.sessionsService.createSession({ userId: member.id })).token}`;
 		strangerCookie = `${cookieName}=${(await app.testContext.sessionsService.createSession({ userId: stranger.id })).token}`;
@@ -77,7 +79,7 @@ describe("websocket", () => {
 	it("accepts a valid session cookie and sends ready", async () => {
 		const	client = await connect(app, ownerCookie);
 
-		expect(await client.next()).toEqual({ type: "ready", user: { id: ownerId, username: "ws-owner", displayName: null } });
+		expect(await client.next()).toEqual({ type: "ready", user: { id: ownerId, username: "ws-owner", displayName: null, avatarUrl: null }, socketId: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -144,13 +146,13 @@ describe("websocket", () => {
 		await first.next((m) => m.type === "ready");
 		await second.next((m) => m.type === "ready");
 		first.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		await first.next((m) => m.type === "presence:state");
+		await first.next((m) => m.type === "presence:list");
 		second.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		const	state = await second.next((m) => m.type === "presence:state");
+		const	state = await second.next((m) => m.type === "presence:list");
 		expect(state.users.map((u: any) => u.username).sort()).toEqual(["ws-member", "ws-owner"]);
 		expect(await first.next((m) => m.type === "presence:joined")).toMatchObject({ boardId, user: { username: "ws-member" } });
 		second.ws.terminate();
-		expect(await first.next((m) => m.type === "presence:left")).toMatchObject({ boardId, user: { username: "ws-member" } });
+		expect(await first.next((m) => m.type === "presence:left")).toEqual({ type: "presence:left", boardId, userId: memberId });
 		first.ws.terminate();
 	});
 
@@ -162,23 +164,53 @@ describe("websocket", () => {
 		for (const client of [watcher, tabA, tabB])
 			await client.next((m) => m.type === "ready");
 		watcher.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		await watcher.next((m) => m.type === "presence:state");
+		await watcher.next((m) => m.type === "presence:list");
 		tabA.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		await tabA.next((m) => m.type === "presence:state");
+		await tabA.next((m) => m.type === "presence:list");
 		expect(await watcher.next((m) => m.type === "presence:joined")).toMatchObject({ user: { username: "ws-member" } });
 		// La segunda pestaña no es un usuario nuevo: el watcher no recibe otro joined
 		// y la lista de presencia no repite al usuario.
 		tabB.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		const	state = await tabB.next((m) => m.type === "presence:state");
+		const	state = await tabB.next((m) => m.type === "presence:list");
 		expect(state.users.map((u: any) => u.username).sort()).toEqual(["ws-member", "ws-owner"]);
 		// Cerrar una pestaña no es "irse": solo al cerrar la última llega presence:left.
 		const	presenceChange = watcher.next((m) => m.type === "presence:joined" || m.type === "presence:left");
 		tabA.ws.terminate();
 		expect(await Promise.race([presenceChange, new Promise((resolve) => setTimeout(() => resolve("nothing"), 100))])).toBe("nothing");
 		tabB.ws.send(JSON.stringify({ type: "unsubscribe:board", boardId }));
-		expect(await presenceChange).toMatchObject({ type: "presence:left", user: { username: "ws-member" } });
+		expect(await presenceChange).toEqual({ type: "presence:left", boardId, userId: memberId });
 		tabB.ws.terminate();
 		watcher.ws.terminate();
+	});
+
+	// Story 9.1: cada usuario presente lleva su avatar y la hora a la que entró.
+
+	it("sends each present user with avatar and joinedAt, kept across tabs", async () => {
+		await app.testContext.usersService.replaceAvatar(memberId, null, "/api/v1/avatars/member.png");
+		const	watcher = await connect(app, ownerCookie);
+		const	tabA = await connect(app, memberCookie);
+		const	tabB = await connect(app, memberCookie);
+		const	stranger = await connect(app, strangerCookie);
+
+		for (const client of [watcher, tabA, tabB, stranger])
+			await client.next((m) => m.type === "ready");
+		watcher.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
+		await watcher.next((m) => m.type === "presence:list");
+		tabA.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
+		await tabA.next((m) => m.type === "presence:list");
+		const	joined = await watcher.next((m) => m.type === "presence:joined");
+		expect(joined.user).toEqual({ id: memberId, username: "ws-member", displayName: null, avatarUrl: "/api/v1/avatars/member.png", joinedAt: expect.any(String) });
+		expect(Date.now() - Date.parse(joined.user.joinedAt)).toBeLessThan(2000);
+		// La segunda pestaña ve la misma entrada: no se "vuelve a entrar".
+		tabB.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
+		const	list = await tabB.next((m) => m.type === "presence:list");
+		expect(list.users.filter((u: any) => u.id === memberId)).toEqual([joined.user]);
+		// Alguien de fuera del tablero no puede entrar en la sala ni recibe nada de ella.
+		stranger.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
+		expect(await stranger.next()).toMatchObject({ type: "error", code: "BOARD_FORBIDDEN" });
+		for (const client of [watcher, tabA, tabB, stranger])
+			client.ws.terminate();
+		await app.testContext.usersService.replaceAvatar(memberId, "/api/v1/avatars/member.png", null);
 	});
 
 	// Story 5.3: eventos de listas y tarjetas.
@@ -190,7 +222,7 @@ describe("websocket", () => {
 
 		await client.next((m) => m.type === "ready");
 		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: board }));
-		await client.next((m) => m.type === "presence:state");
+		await client.next((m) => m.type === "presence:list");
 		return client;
 	}
 
@@ -204,11 +236,11 @@ describe("websocket", () => {
 		const	created = await api("POST", `/boards/${boardId}/lists`, { name: "Doing" });
 		const	listId = created.json().list.id;
 
-		expect(await client.next((m) => m.type === "list:created")).toEqual({ type: "list:created", boardId, list: created.json().list });
+		expect(await client.next((m) => m.type === "list:created")).toEqual({ type: "list:created", boardId, list: created.json().list, entityId: listId, actorUserId: ownerId, timestamp: expect.any(String) });
 		await api("PATCH", `/lists/${listId}`, { name: "In progress" });
 		expect(await client.next((m) => m.type === "list:updated")).toMatchObject({ boardId, list: { id: listId, name: "In progress" } });
 		await api("DELETE", `/lists/${listId}`);
-		expect(await client.next((m) => m.type === "list:deleted")).toEqual({ type: "list:deleted", boardId, listId });
+		expect(await client.next((m) => m.type === "list:deleted")).toEqual({ type: "list:deleted", boardId, listId, entityId: listId, actorUserId: ownerId, timestamp: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -236,13 +268,13 @@ describe("websocket", () => {
 		const	created = await api("POST", `/lists/${listA}/cards`, { title: "Live" });
 		const	cardId = created.json().card.id;
 
-		expect(await client.next((m) => m.type === "card:created")).toEqual({ type: "card:created", boardId, card: created.json().card });
+		expect(await client.next((m) => m.type === "card:created")).toEqual({ type: "card:created", boardId, card: created.json().card, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		await api("PATCH", `/cards/${cardId}`, { title: "Live edit" });
 		expect(await client.next((m) => m.type === "card:updated")).toMatchObject({ boardId, card: { id: cardId, title: "Live edit" } });
 		await api("POST", `/cards/${cardId}/move`, { targetListId: listB });
 		expect(await client.next((m) => m.type === "card:moved")).toMatchObject({ boardId, fromListId: listA, card: { id: cardId, listId: listB } });
 		await api("DELETE", `/cards/${cardId}`);
-		expect(await client.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: listB });
+		expect(await client.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: listB, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		client.ws.terminate();
 	});
 
@@ -255,7 +287,7 @@ describe("websocket", () => {
 		const	targetWatcher = await subscribedOwner(otherBoard);
 
 		await api("POST", `/cards/${cardId}/move`, { targetListId: target });
-		expect(await sourceWatcher.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: source });
+		expect(await sourceWatcher.next((m) => m.type === "card:deleted")).toEqual({ type: "card:deleted", boardId, cardId, listId: source, entityId: cardId, actorUserId: ownerId, timestamp: expect.any(String) });
 		expect(await targetWatcher.next((m) => m.type === "card:moved")).toMatchObject({ boardId: otherBoard, fromListId: source, card: { id: cardId, listId: target } });
 		sourceWatcher.ws.terminate();
 		targetWatcher.ws.terminate();
@@ -275,6 +307,67 @@ describe("websocket", () => {
 		client.ws.terminate();
 	});
 
+	// Story 9.2: el sobre de cada evento y quién no lo recibe.
+
+	// Conecta, guarda el socketId que llega en "ready" y suscribe al tablero.
+	async	function	subscribed(cookie: string, board = boardId)
+	{
+		const	client = await connect(app, cookie);
+		const	{ socketId } = await client.next((m) => m.type === "ready");
+
+		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: board }));
+		await client.next((m) => m.type === "presence:list");
+		return { client, socketId: socketId as string };
+	}
+
+	it("delivers a card created by one member to another within 1 second, with actor and timestamp", async () => {
+		const	{ client: member } = await subscribed(memberCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Live 9.2" })).json().list.id;
+		await member.next((m) => m.type === "list:created" && m.entityId === listId);
+
+		const	startedAt = Date.now();
+		const	created = await api("POST", `/lists/${listId}/cards`, { title: "From A" });
+		const	event = await member.next((m) => m.type === "card:created");
+		const	card = created.json().card;
+
+		expect(Date.now() - startedAt).toBeLessThan(1000);
+		expect(event).toEqual({ type: "card:created", boardId, card, entityId: card.id, actorUserId: ownerId, timestamp: expect.any(String) });
+		expect(Math.abs(Date.parse(event.timestamp) - startedAt)).toBeLessThan(1000);
+		await api("POST", `/cards/${card.id}/move`, { targetListId: listId });
+		expect(await member.next((m) => m.type === "card:moved")).toMatchObject({ entityId: card.id, actorUserId: ownerId, card: { id: card.id, listId } });
+		member.ws.terminate();
+	});
+
+	it("skips the socket that made the change but not the other tabs of the same user", async () => {
+		const	origin = await subscribed(ownerCookie);
+		const	otherTab = await subscribed(ownerCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Origin" })).json().list.id;
+		const	headers = { cookie: ownerCookie, "x-socket-id": origin.socketId };
+
+		await origin.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		await otherTab.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		const	fromOrigin = await app.inject({ method: "POST", url: `/api/v1/lists/${listId}/cards`, headers, payload: { title: "Mine" } });
+		expect(fromOrigin.statusCode).toBe(200);
+		expect(await otherTab.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: fromOrigin.json().card.id });
+		// Un cambio sin cabecera sirve de marca: si el origen hubiera recibido el
+		// primero, le llegaría antes que este.
+		const	marker = (await api("POST", `/lists/${listId}/cards`, { title: "Marker" })).json().card.id;
+		expect(await origin.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: marker });
+		origin.client.ws.terminate();
+		otherTab.client.ws.terminate();
+	});
+
+	it("ignores an X-Socket-Id that belongs to another user", async () => {
+		const	member = await subscribed(memberCookie);
+		const	listId = (await api("POST", `/boards/${boardId}/lists`, { name: "Spoof" })).json().list.id;
+
+		await member.client.next((m) => m.type === "list:created" && m.entityId === listId);
+		// El owner manda el socketId del member: el member tiene que seguir recibiendo el evento.
+		const	created = await app.inject({ method: "POST", url: `/api/v1/lists/${listId}/cards`, headers: { cookie: ownerCookie, "x-socket-id": member.socketId }, payload: { title: "Spoofed" } });
+		expect(await member.client.next((m) => m.type === "card:created")).toMatchObject({ entityId: created.json().card.id });
+		member.client.ws.terminate();
+	});
+
 	// Story 5.4: limpieza al caerse un socket y vuelta tras reconectar.
 
 	it("removes a dropped socket from every room within 5 seconds and lets it resubscribe", async () => {
@@ -286,7 +379,7 @@ describe("websocket", () => {
 		for (const board of [boardId, otherBoard])
 		{
 			dropped.ws.send(JSON.stringify({ type: "subscribe:board", boardId: board }));
-			await dropped.next((m) => m.type === "presence:state" && m.boardId === board);
+			await dropped.next((m) => m.type === "presence:list" && m.boardId === board);
 		}
 		for (const watcher of watchers)
 			await watcher.next((m) => m.type === "presence:joined");
@@ -297,13 +390,13 @@ describe("websocket", () => {
 		const	left = await Promise.all(watchers.map((watcher) => watcher.next((m) => m.type === "presence:left")));
 		expect(Date.now() - startedAt).toBeLessThan(5000);
 		expect(left.map((m) => m.boardId)).toEqual([boardId, otherBoard]);
-		expect(left.every((m) => m.user.username === "ws-member")).toBe(true);
+		expect(left.every((m) => m.userId === memberId)).toBe(true);
 
 		// El cliente reconectado vuelve a suscribirse y los demás lo ven entrar otra vez.
 		const	reconnected = await connect(app, memberCookie);
 		await reconnected.next((m) => m.type === "ready");
 		reconnected.ws.send(JSON.stringify({ type: "subscribe:board", boardId }));
-		const	state = await reconnected.next((m) => m.type === "presence:state");
+		const	state = await reconnected.next((m) => m.type === "presence:list");
 		expect(state.users.map((u: any) => u.username).sort()).toEqual(["ws-member", "ws-owner"]);
 		expect(await watchers[0].next((m) => m.type === "presence:joined")).toMatchObject({ boardId, user: { username: "ws-member" } });
 		reconnected.ws.terminate();

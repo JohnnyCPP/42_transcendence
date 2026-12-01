@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { BoardFilters, TaskPriority } from '@/types/board';
 import { HeaderButtonsList } from './HeaderButtonsList';
 import { HeaderTitle } from './HeaderTitle';
@@ -9,6 +10,8 @@ interface BoardHeaderProps {
   filters: BoardFilters;
   onTogglePriority: (priority: TaskPriority) => void;
   onClearFilters: () => void;
+  /** Quién está viendo el tablero (pila de avatares), junto al título. */
+  presence?: ReactNode;
 }
 
 /**
@@ -21,10 +24,14 @@ export default function BoardHeader({
   filters,
   onTogglePriority,
   onClearFilters,
+  presence,
 }: BoardHeaderProps) {
   return (
     <div className="flex shrink-0 flex-col items-start justify-between gap-4 border-b border-outline-variant bg-surface-container-lowest px-6 py-4 sm:flex-row sm:items-center">
-      <HeaderTitle boardTitle={boardTitle} />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <HeaderTitle boardTitle={boardTitle} />
+        {presence}
+      </div>
 
       <HeaderButtonsList
         boardId={boardId}

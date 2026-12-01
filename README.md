@@ -213,7 +213,7 @@ A new certificate is generated every time the `nextjs` image is rebuilt, so impo
 
 Next.js rewrites only handle normal HTTP requests, so `server.mjs` listens for the HTTP `upgrade` event and forwards connections to `/ws` (and `/ws?...`) to `${INTERNAL_API_URL}/ws` with [`http-proxy`](https://github.com/http-party/node-http-proxy). The browser opens `wss://localhost/ws`: TLS ends in the `nextjs` container and the connection continues as plain `ws://fastify:3000/ws` inside the Compose network. Cookies are forwarded with the handshake. Upgrades to any other path are closed, and a proxy error closes only that connection without stopping the server. On `SIGTERM` or `SIGINT`, `server.mjs` also destroys the open WebSocket connections, because `server.close()` would otherwise wait for them and Docker would kill the container after 10 seconds; the board page then reconnects on its own.
 
-On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...}}`. To check it, log in at `https://localhost` and run in the browser console:
+On the backend, `src/ws/registerWebSocket.ts` registers `@fastify/websocket` and authenticates `/ws` with the session cookie (`sid`), the same one used by the REST API. Connections without a valid session are closed with code `4401` (WebSocket close codes must be between 1000 and 4999, so 4000 + HTTP 401 is used). Accepted connections receive `{"type":"ready","user":{...},"socketId":"..."}`; `socketId` identifies this connection (see live board mutations below). To check it, log in at `https://localhost` and run in the browser console:
 
 ```js
 const ws = new WebSocket(`wss://${location.host}/ws`);
@@ -229,14 +229,16 @@ Messages are JSON objects with a `type` field. Client messages are validated wit
 | --- | --- | --- |
 | client → server | `{"type":"subscribe:board","boardId"}` | When opening a board |
 | client → server | `{"type":"unsubscribe:board","boardId"}` | Optional; closing the socket also leaves every board |
-| server → subscriber | `{"type":"presence:state","boardId","users":[...]}` | Confirms the subscription and lists who is already viewing the board |
+| server → subscriber | `{"type":"presence:list","boardId","users":[...]}` | Confirms the subscription and lists who is already viewing the board, including the subscriber |
 | server → room | `{"type":"presence:joined","boardId","user"}` | Another user starts viewing the board |
-| server → room | `{"type":"presence:left","boardId","user"}` | A user stops viewing the board or disconnects |
+| server → room | `{"type":"presence:left","boardId","userId"}` | A user stops viewing the board or disconnects |
 | server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE` or `BOARD_FORBIDDEN` |
 
-Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`). Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
+Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`, `avatarUrl`); in presence messages they also carry `joinedAt`, the time their first tab joined the board. Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
 
-On the frontend, `frontend/lib/useBoardSocket.ts` opens the connection from the board page, subscribes after `ready` and keeps the presence list, which `BoardPresence` shows above the columns. To check it, open the same board in a normal window and in a private window logged in as another member of the organization: each one sees the other, and closing one window removes that user from the other's list.
+On the frontend, `frontend/lib/useBoardSocket.ts` opens the connection from the board page, subscribes after `ready` and keeps the presence list, which `BoardPresence` shows in the board header as a stack of avatars ordered by `joinedAt` (up to five, then `+N`). To check it, open the same board in a normal window and in a private window logged in as another member of the organization: each one sees the other, and closing one window removes that user from the other's list.
+
+**Where board presence is stored (Story 9.1):** only in memory, in `BoardRooms` (`src/ws/boardRooms.ts`), as `Map<boardId, Map<userId, { user, sockets }>>`. Keying by `userId` is what makes two tabs count as one collaborator: each entry keeps the set of that user's open sockets on the board. Presence is not stored in the database and does not survive a backend restart; after a restart the board pages reconnect and subscribe again (see [Real-time resilience](#real-time-resilience)), so the list rebuilds itself within seconds. A tab that closes normally leaves at once; a connection that dies silently is removed by the heartbeat (see [Keepalive and graceful shutdown](#keepalive-and-graceful-shutdown)). This is separate from the friends presence service below, which tracks who is online in the whole app.
 
 Changes to lists and cards are published to the board's room as soon as they are saved. The lists and cards services publish them through a small `BoardEventPublisher` interface (`src/ws/boardEvents.ts`) that `BoardRooms` implements, so every route that changes a list or a card (including the public API) sends the event, and nothing is published when a request is rejected.
 
@@ -250,7 +252,15 @@ Changes to lists and cards are published to the board's room as soon as they are
 | `card:moved` | A card is moved to another list | `card`, `fromListId` |
 | `card:deleted` | A card is archived, or moved to a list of another board | `cardId`, `listId` |
 
-Every event also carries `boardId`. On the board page, `frontend/components/board/applyBoardEvent.ts` applies each event to the columns idempotently: cards and lists are always looked up by id, so the user who made the change (who gets it from the REST response and from the WebSocket) does not see it twice. To check it, open the same board in two windows with two members and create, edit, move and delete cards and lists in one of them.
+Every event also carries the data needed to reconcile it (Story 9.2): `boardId`, `entityId` (the id of the card or list it is about), `actorUserId` (who made the change) and `timestamp` (server time, ISO 8601). For example:
+
+```json
+{"type":"card:moved","boardId":"...","card":{...},"fromListId":"...","entityId":"<card id>","actorUserId":"<user id>","timestamp":"2026-12-01T10:15:00.000Z"}
+```
+
+**Live board mutations (Story 9.2).** The socket that made a change does not receive its own event: the page already has the result from the REST response. The board page sends the `socketId` from `ready` in an `X-Socket-Id` header on every REST request (`frontend/lib/apiClient.ts`). A `preHandler` hook keeps it in an `AsyncLocalStorage` for the duration of the request (`src/ws/originSocket.ts`), so the services do not need it as a parameter, and `BoardRooms.publish` skips that socket. Only a socket of the user who made the change is skipped, so a foreign id in the header cannot hide events from someone else. The user's other tabs, and requests without the header (the public API, or a page that is still reconnecting), still get the event.
+
+On the board page, every change goes through one path. Events from other users and the results of the user's own REST requests become the same board events and are applied with `applyBoardEvent` (`frontend/components/board/applyBoardEvent.ts`) on the current state (`useBoardSync`, `useKanbanHandlers`). The function is idempotent: cards and lists are always looked up by id, so receiving the same change twice does not duplicate anything. Moves are applied from the event (the server always appends the card to the target list), without refetching the board. To check it, open the same board in two windows with two members and create, edit, move and delete cards and lists in one of them: the other window shows each change at once, and DevTools → Network → WS shows no event for the window that made the change.
 
 Moving or creating cards uses a single database transaction with a per-list advisory lock, and `@@unique([listId, position])` with retries as a safety net, so concurrent moves never produce duplicate positions. `npm run test:cards:integration` checks it against a temporary PostgreSQL container: it moves several cards to the same list at once and verifies that every position is unique and that each move publishes its event.
 
@@ -260,15 +270,15 @@ Connections drop: the backend restarts, the Wi-Fi goes down, the laptop goes to 
 
 - **Reconnection:** when the socket closes, `useBoardSocket` retries with exponential backoff (1 s, 2 s, 4 s ... up to 30 s). Each delay is multiplied by a random factor between 0.5 and 1 (jitter), so clients do not all reconnect at the same moment after a restart. The counter goes back to 1 s once a connection opens. While it retries, `BoardPresence` shows that the real-time connection is down.
 - **No retry without a session:** a close with code `4401` is not retried, because the session will not come back by itself. Leaving the board closes the socket with `1000` and cancels any pending retry.
-- **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:state`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline. See the frontend follow-up below for races between the refetch, REST responses, and live events.
+- **Resync:** every new connection subscribes again to the current board after `ready`. On a reconnection, once the server confirms the subscription with `presence:list`, the page refetches the board through the REST API (`getBoardColumns`). The server does not replay events missed while offline. See the frontend follow-up below for races between the refetch, REST responses, and live events.
 - **Concurrent writes:** a card mutation that was authorized against an outdated list returns `409 CARD_MOVED`; reload the card before retrying. Board events are published after the database transaction without a revision number, so concurrent mutations can be delivered out of commit order. The current client may temporarily display stale state until a REST refresh; ordered/versioned event delivery remains future work.
 - **Server cleanup:** a socket is removed from every board room as soon as its `close` event fires, and the other members get `presence:left` within milliseconds. This covers closing or reloading a tab, the browser crashing, and the proxy losing the connection. A connection that dies silently (no TCP close, for example a suspended laptop) only fires `close` once the heartbeat below detects it, so it is removed after 60 to 90 seconds.
 
-**Frontend follow-up for board synchronization**
+**Frontend board synchronization**
 
-- **REST responses can overwrite live changes.** Delay a create-list response in a client test, apply a WebSocket event for a list created by another user and the echo for the local list, then resolve the response. Both lists should appear exactly once. In `useKanbanHandlers.ts`, apply successful REST mutations with a functional state updater and reuse the ID-based logic in `applyBoardEvent.ts` for both REST and WebSocket updates.
-- **A reconnect snapshot can overwrite live changes.** Delay `getBoardColumns` after reconnecting, deliver a board event, then resolve the delayed snapshot. The live change should remain visible. In `KanbanBoard.tsx`, track changes while a refetch is in flight and retry a snapshot that overlaps a change. Ignore results if the socket closes again or the user leaves the board.
-- **Ordering changes to the same item.** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
+- **REST responses no longer overwrite live changes (Story 9.2).** `useKanbanHandlers.ts` turns every successful REST mutation into a board event and applies it on the current state with the same ID-based logic as WebSocket events, so a change from another user that arrives while a request is pending is kept, and a change is never added twice.
+- **A reconnect snapshot no longer overwrites live changes (Story 9.2).** While the refetch after a reconnection is in flight, `useBoardSync.ts` records every change it applies and applies them again on top of the snapshot when it arrives. A snapshot is ignored if another refetch started, the socket closed again or the user left the board.
+- **Ordering changes to the same item (still open).** The current API does not provide a revision that covers both snapshots and events. Reliable ordering of successive edits to the same card or list needs a versioned contract shared by the backend and frontend.
 
 To check it, open a board and restart the backend with `docker compose restart fastify`: the page shows that it is reconnecting, comes back on its own, and DevTools → Network shows a new `/ws` and the REST requests of the refetch. To check the resync, open the same board in two windows, set one of them offline in DevTools for a few seconds while creating a card in the other one, and then go back online: the card appears after the reconnection.
 
@@ -727,12 +737,13 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 |---|---|---|---|---|
 | RT-1 | WebSocket authentication | `/ws` upgrades are authenticated with the same session cookie as the REST API; unauthenticated sockets are closed with `4401`. | R, P | `WEB-RT` |
 | RT-2 | Board subscription rooms | Clients subscribe with `subscribe:board`; the server checks board access before joining the in-memory room; disconnect removes the socket from all boards. | R, P | `WEB-RT`, `WEB-COLLAB` |
-| RT-3 | Presence within a board | `presence:state`, `presence:joined`, `presence:left` are broadcast to the board room; multiple tabs per user are reference-counted. | R, P | `WEB-RT`, `WEB-COLLAB` |
+| RT-3 | Presence within a board | `presence:list`, `presence:joined`, `presence:left` are broadcast to the board room; multiple tabs per user are reference-counted; the board header shows an avatar stack of who is viewing. | R, P | `WEB-RT`, `WEB-COLLAB` |
 | RT-4 | Friends presence subscription | `subscribe:friends` returns a snapshot and then streams `friend:presence` changes for accepted friends only. | R, P | `WEB-RT`, `UM-STD` |
 | RT-5 | Heartbeat and silent-failure detection | The server pings every 30 s and terminates sockets with no pong for more than 60 s; the client reconnects with exponential backoff and jitter. | R | `WEB-RT` |
 | RT-6 | Graceful shutdown | `SIGTERM`/`SIGINT` close WebSockets with `1001`, wait up to 5 s, then close the server and Prisma connections. | R | `WEB-RT` |
 | RT-7 | Reconnection and resync | Clients reconnect with backoff, resubscribe, refetch board state through the REST API, and apply events idempotently. | G, R | `WEB-RT`, `WEB-COLLAB` |
 | RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
+| RT-9 | Live board mutations | Events carry `entityId`, `actorUserId` and `timestamp`; the socket that made the change is skipped (`X-Socket-Id`); REST results and live events go through the same idempotent `applyBoardEvent`, also during a resync. | R | `WEB-RT`, `WEB-COLLAB` |
 
 ### Public API
 
@@ -881,11 +892,11 @@ This table shows that every claimed module is backed by at least one feature abo
 | Module | Points | Backing features |
 |---|---|---|
 | `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
-| `WEB-RT` | 2 | RT-1 through RT-8; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-RT` | 2 | RT-1 through RT-9; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
 | `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
-| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7 |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
 | `UM-2FA` | 1 | 2FA-1 through 2FA-5 |

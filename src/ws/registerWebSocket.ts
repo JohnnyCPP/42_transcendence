@@ -7,6 +7,7 @@
  * de quién más los está viendo. Las conexiones se mantienen con ping/pong
  * y, al apagar el servidor, se cierran limpiamente con el código 1001.
  */
+import { randomUUID } from "node:crypto";
 import websocket from "@fastify/websocket";
 import { authenticateSocket } from "./authenticateSocket.js";
 import { startHeartbeat } from "./heartbeat.js";
@@ -64,14 +65,15 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		const	client: AuthenticatedSocket = Object.assign(socket, {
 			user: request.wsAuth.user,
 			sessionId: request.wsAuth.sessionId,
-			lastPongAt: Date.now()
+			lastPongAt: Date.now(),
+			socketId: randomUUID()
 		});
 		boardRooms.add(client);
 		presence.connect(client);
 		client.on("pong", () => { client.lastPongAt = Date.now(); });
 		client.on("close", () => { boardRooms.remove(client); presence.disconnect(client); });
 		client.on("message", (raw) => { void handleMessage(client, raw.toString()); });
-		client.send(JSON.stringify({ type: "ready", user: toPublicProfile(client.user) }));
+		client.send(JSON.stringify({ type: "ready", user: toPublicProfile(client.user), socketId: client.socketId }));
 	});
 
 	async	function	handleMessage(client: AuthenticatedSocket, raw: string): Promise<void>

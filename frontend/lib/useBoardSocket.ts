@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { clearRealtimeSocketId, setRealtimeSocketId } from '@/lib/apiClient';
 import type { ApiCard, ApiList } from '@/components/board/boardApi.types';
 
 /**
@@ -14,8 +15,17 @@ import type { ApiCard, ApiList } from '@/components/board/boardApi.types';
  *   máximo 30s). Al reconectar, cuando la suscripción ya está confirmada,
  *   llama a `onReconnect` para que la página recargue el tablero por REST.
  * - No reconecta si el servidor cierra con 4401 (sesión no válida).
+ * - Registra el id de la conexión para que las peticiones REST lo manden en
+ *   `X-Socket-Id`: así esta pestaña no recibe sus propios cambios (Story 9.2).
  */
-export type PresenceUser = { id: string; username: string; displayName: string | null };
+export type PresenceUser = {
+  id: string;
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  /** Cuándo abrió el tablero (ISO); se mantiene aunque abra más pestañas. */
+  joinedAt: string;
+};
 
 export type BoardEvent =
   | { type: 'card:created'; boardId: string; card: ApiCard }
@@ -26,17 +36,27 @@ export type BoardEvent =
   | { type: 'list:updated'; boardId: string; list: ApiList }
   | { type: 'list:deleted'; boardId: string; listId: string };
 
+/** Lo que llega por WebSocket: el evento más quién lo hizo y cuándo (Story 9.2). */
+export type BoardEventMessage = BoardEvent & {
+  /** Id de la tarjeta o lista afectada. */
+  entityId: string;
+  actorUserId: string;
+  /** Hora del servidor (ISO). */
+  timestamp: string;
+};
+
 type ServerMessage =
-  | BoardEvent
-  | { type: 'ready'; user: PresenceUser }
-  | { type: 'presence:state'; boardId: string; users: PresenceUser[] }
-  | { type: 'presence:joined' | 'presence:left'; boardId: string; user: PresenceUser }
+  | BoardEventMessage
+  | { type: 'ready'; user: Omit<PresenceUser, 'joinedAt'>; socketId: string }
+  | { type: 'presence:list'; boardId: string; users: PresenceUser[] }
+  | { type: 'presence:joined'; boardId: string; user: PresenceUser }
+  | { type: 'presence:left'; boardId: string; userId: string }
   | { type: 'error'; code: string; message: string; boardId?: string };
 
 export type SocketStatus = 'connecting' | 'open' | 'reconnecting' | 'unauthorized';
 
 interface BoardSocketHandlers {
-  onEvent: (event: BoardEvent) => void;
+  onEvent: (event: BoardEventMessage) => void;
   onReconnect: () => void;
 }
 
@@ -65,6 +85,7 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
   useEffect(() => {
     // Variables del efecto, no estado de React: no deben provocar renders.
     let socket: WebSocket | null = null;
+    let socketId: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let hasConnectedBefore = false;
@@ -74,9 +95,11 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
     function handleMessage(message: ServerMessage) {
       switch (message.type) {
         case 'ready':
+          socketId = message.socketId;
+          setRealtimeSocketId(socketId);
           socket?.send(JSON.stringify({ type: 'subscribe:board', boardId }));
           return;
-        case 'presence:state':
+        case 'presence:list':
           setStatus('open');
           setPresentUsers(message.users);
           // Ya estamos en la sala: lo que pase a partir de aquí llega por
@@ -92,7 +115,7 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
           );
           return;
         case 'presence:left':
-          setPresentUsers((users) => users.filter((user) => user.id !== message.user.id));
+          setPresentUsers((users) => users.filter((user) => user.id !== message.userId));
           return;
         case 'error':
           console.warn('[ws]', message.code, message.message);
@@ -123,6 +146,8 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
         }
       };
       ws.onclose = (event) => {
+        // Sin conexión no hay nada que excluir: que el servidor mande el evento a todos.
+        clearRealtimeSocketId(socketId);
         setPresentUsers([]);
         // Cerrado por la limpieza del efecto (salir del tablero): no se reintenta.
         if (stopped) return;
@@ -140,6 +165,7 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
     connect();
     return () => {
       stopped = true;
+      clearRealtimeSocketId(socketId);
       clearTimeout(timer);
       socket?.close(1000, 'Leaving board');
     };

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import BoardHeader from '@/components/board/boardHeader';
 import KanbanBoard from '@/components/board/kanbanBoard/KanbanBoard';
+import BoardPresence, { type BoardPresenceState } from '@/components/board/boardPresence/BoardPresence';
 import { getBoard, getBoardColumns } from '@/components/board/boardApi';
 import { EmptyState } from '@/components/ui';
 import { BoardColumn, BoardFilters, TaskPriority } from '@/types/board';
@@ -34,6 +35,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const [boardTitle, setBoardTitle] = useState<string | null>(null);
+  // La conexión vive en KanbanBoard; aquí solo se guarda para la cabecera.
+  const [presence, setPresence] = useState<BoardPresenceState | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +45,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
       setIsLoading(true);
       setError(null);
       setAccess(null);
+      setPresence(null);
 
       try {
         const [board, columns, permissions] = await Promise.all([
@@ -101,6 +105,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
               filters={boardFilters}
               onTogglePriority={handleTogglePriority}
               onClearFilters={handleClearFilters}
+              presence={presence && <BoardPresence {...presence} />}
             />
 
             {isLoading ? (
@@ -122,6 +127,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
                 initialColumns={boardColumns}
                 searchQuery={searchQuery}
                 filters={boardFilters}
+                onPresenceChange={setPresence}
               />
             )}
           </div>
