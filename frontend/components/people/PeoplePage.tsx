@@ -19,6 +19,7 @@ import { UserAvatar } from './UserAvatar';
 import { usePeopleDirectory } from './usePeopleDirectory';
 import { getPublicDisplayName } from './people.utils';
 
+/** Cabecera de la página Personas. */
 function PeopleHeader() {
   return (
     <section className="space-y-2">
@@ -39,7 +40,8 @@ function PeopleHeader() {
 }
 
 /**
- * Página reciclada: buscar / amigos / solicitudes pendientes.
+ * Página `/people`: buscar usuarios, lista de amigos y solicitudes
+ * (recibidas + enviadas desde el API).
  */
 export function PeoplePage() {
   const [shellSearch, setShellSearch] = useState('');
@@ -82,68 +84,109 @@ export function PeoplePage() {
           )}
 
           {directory.tab === 'pending' ? (
-            <div className="space-y-6">
-              <section className={uiStyles.surfaceCard}>
-                <h2 className="mb-3 text-lg font-semibold text-on-surface">
-                  Recibidas
-                </h2>
-                {directory.isLoading ? (
-                  <EmptyState
-                    icon="progress_activity"
-                    pulse
-                    description="Cargando solicitudes…"
-                  />
-                ) : directory.incoming.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant">
-                    No tienes solicitudes pendientes.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-outline-variant">
-                    {directory.incoming.map((request) => (
-                      <li
-                        key={request.id}
-                        className="flex flex-wrap items-center gap-3 py-3"
-                      >
-                        <UserAvatar user={request.fromUser} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <p className="font-medium text-on-surface">
-                            {getPublicDisplayName(request.fromUser)}
-                          </p>
-                          <p className="text-xs text-on-surface-variant">
-                            @{request.fromUser.username}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            disabled={directory.isBusy}
-                            onClick={() =>
-                              directory.handleAcceptRequest(
-                                request.id,
-                                request.fromUser.id
-                              )
-                            }
-                          >
-                            Aceptar
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={directory.isBusy}
-                            onClick={() =>
-                              directory.handleRejectRequest(
-                                request.id,
-                                request.fromUser.id
-                              )
-                            }
-                          >
-                            Rechazar
-                          </Button>
+            directory.isLoading ? (
+              <EmptyState
+                icon="progress_activity"
+                pulse
+                description="Cargando solicitudes…"
+              />
+            ) : (
+              <div className="space-y-6">
+                <section className={uiStyles.surfaceCard}>
+                  <h2 className="mb-3 text-lg font-semibold text-on-surface">
+                    Recibidas
+                  </h2>
+                  {directory.incoming.length === 0 ? (
+                    <p className="text-sm text-on-surface-variant">
+                      No tienes solicitudes pendientes.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-outline-variant">
+                      {directory.incoming.map((request) => (
+                        <li
+                          key={request.id}
+                          className="flex flex-wrap items-center gap-3 py-3"
+                        >
+                          <UserAvatar user={request.fromUser} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-on-surface">
+                              {getPublicDisplayName(request.fromUser)}
+                            </p>
+                            <p className="text-xs text-on-surface-variant">
+                              @{request.fromUser.username}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              disabled={directory.isBusy}
+                              onClick={() =>
+                                directory.handleAcceptRequest(
+                                  request.id,
+                                  request.fromUser.id
+                                )
+                              }
+                            >
+                              Aceptar
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={directory.isBusy}
+                              onClick={() =>
+                                directory.handleRejectRequest(
+                                  request.id,
+                                  request.fromUser.id
+                                )
+                              }
+                            >
+                              Rechazar
+                            </Button>
+                            <Link
+                              href={`/people/${request.fromUser.id}`}
+                              className={buttonClassName({
+                                variant: 'ghost',
+                                size: 'sm',
+                              })}
+                            >
+                              Ver perfil
+                            </Link>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section className={uiStyles.surfaceCard}>
+                  <h2 className="mb-3 text-lg font-semibold text-on-surface">
+                    Enviadas
+                  </h2>
+                  {directory.outgoing.length === 0 ? (
+                    <p className="text-sm text-on-surface-variant">
+                      No tienes solicitudes enviadas pendientes.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-outline-variant">
+                      {directory.outgoing.map((request) => (
+                        <li
+                          key={request.id}
+                          className="flex flex-wrap items-center gap-3 py-3"
+                        >
+                          <UserAvatar user={request.toUser} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-on-surface">
+                              {getPublicDisplayName(request.toUser)}
+                            </p>
+                            <p className="text-xs text-on-surface-variant">
+                              @{request.toUser.username} · pendiente
+                            </p>
+                          </div>
                           <Link
-                            href={`/people/${request.fromUser.id}`}
+                            href={`/people/${request.toUser.id}`}
                             className={buttonClassName({
                               variant: 'ghost',
                               size: 'sm',
@@ -151,54 +194,13 @@ export function PeoplePage() {
                           >
                             Ver perfil
                           </Link>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className={uiStyles.surfaceCard}>
-                <h2 className="mb-3 text-lg font-semibold text-on-surface">
-                  Enviadas
-                </h2>
-                {directory.outgoing.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant">
-                    Aún no hay solicitudes enviadas en esta sesión. El servidor
-                    todavía no lista las salientes; al enviar desde Buscar
-                    aparecerán aquí.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-outline-variant">
-                    {directory.outgoing.map((request) => (
-                      <li
-                        key={request.id}
-                        className="flex flex-wrap items-center gap-3 py-3"
-                      >
-                        <UserAvatar user={request.toUser} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <p className="font-medium text-on-surface">
-                            {getPublicDisplayName(request.toUser)}
-                          </p>
-                          <p className="text-xs text-on-surface-variant">
-                            @{request.toUser.username} · pendiente
-                          </p>
-                        </div>
-                        <Link
-                          href={`/people/${request.toUser.id}`}
-                          className={buttonClassName({
-                            variant: 'ghost',
-                            size: 'sm',
-                          })}
-                        >
-                          Ver perfil
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            )
           ) : directory.isLoading ? (
             <EmptyState
               icon="progress_activity"

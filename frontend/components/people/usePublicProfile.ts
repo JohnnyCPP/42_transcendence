@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/components/auth';
 import { ApiError } from '@/lib/apiClient';
-import type { FriendshipStatus, PublicUser } from './people.types';
+import type { FriendshipStatus, PublicProfile } from './people.types';
 import {
   acceptFriendRequest,
   findIncomingRequestId,
@@ -15,45 +15,44 @@ import {
 } from './peopleApi';
 
 /**
- * Carga perfil público + estado de amistad y acciones.
+ * Carga perfil público + estado de amistad y acciones de `/people/:userId`.
  *
- * `outgoing` se recuerda en cliente tras enviar (sin listado saliente en el BE).
+ * El perfil siempre viene de `GET /users/:id/profile`.
+ * El status usa friends + incoming + outgoing del API; `outgoingRef` solo
+ * cubre el instante optimista tras enviar hasta el próximo `load`.
  */
 export function usePublicProfile(userId: string) {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  /** Optimista: true tras `handleAdd` hasta que el API confirme friends/outgoing. */
   const outgoingRef = useRef(false);
 
-  const [profile, setProfile] = useState<PublicUser | null>(null);
+  const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [status, setStatus] = useState<FriendshipStatus>('none');
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** Carga perfil y resuelve friendship status. */
   const load = useCallback(async () => {
     if (!userId) return;
     setIsLoading(true);
     setError(null);
     try {
-      if (sessionUserId && userId === sessionUserId && user) {
+      const next = await getPublicUser(userId);
+      setProfile(next);
+
+      if (sessionUserId && userId === sessionUserId) {
         outgoingRef.current = false;
-        setProfile({
-          id: user.id,
-          username: user.username,
-          displayName: user.name,
-          email: user.email,
-          avatarUrl: user.avatar ?? null,
-          online: true,
-        });
         setStatus('self');
       } else {
-        const next = await getPublicUser(userId);
-        setProfile(next);
         let nextStatus = await getFriendshipStatus(sessionUserId, userId);
         if (nextStatus === 'friends') {
           outgoingRef.current = false;
         } else if (nextStatus === 'none' && outgoingRef.current) {
           nextStatus = 'outgoing';
+        } else if (nextStatus === 'outgoing') {
+          outgoingRef.current = true;
         }
         setStatus(nextStatus);
       }
@@ -65,7 +64,7 @@ export function usePublicProfile(userId: string) {
     } finally {
       setIsLoading(false);
     }
-  }, [userId, sessionUserId, user]);
+  }, [userId, sessionUserId]);
 
   useEffect(() => {
     outgoingRef.current = false;
@@ -75,6 +74,7 @@ export function usePublicProfile(userId: string) {
     void load();
   }, [load]);
 
+  /** Ejecuta una mutación y recarga el perfil. */
   const run = useCallback(
     async (action: () => Promise<void>) => {
       setIsBusy(true);
@@ -98,6 +98,7 @@ export function usePublicProfile(userId: string) {
     isBusy,
     error,
     isSelf: status === 'self',
+    /** Envía solicitud; `FRIEND_REQUEST_PENDING` se trata como saliente OK. */
     handleAdd: () =>
       run(async () => {
         try {
@@ -112,11 +113,13 @@ export function usePublicProfile(userId: string) {
         outgoingRef.current = true;
         setStatus('outgoing');
       }),
+    /** Elimina amistad. */
     handleRemove: () =>
       run(async () => {
         await removeFriend(userId);
         outgoingRef.current = false;
       }),
+    /** Acepta solicitud entrante de este usuario. */
     handleAccept: () =>
       run(async () => {
         const requestId = await findIncomingRequestId(sessionUserId, userId);
@@ -124,6 +127,7 @@ export function usePublicProfile(userId: string) {
         await acceptFriendRequest(requestId);
         outgoingRef.current = false;
       }),
+    /** Rechaza solicitud entrante de este usuario. */
     handleReject: () =>
       run(async () => {
         const requestId = await findIncomingRequestId(sessionUserId, userId);
