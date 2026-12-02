@@ -16,16 +16,37 @@ import { FriendActionButtons } from './FriendActionButtons';
 import { UserAvatar } from './UserAvatar';
 import { usePublicProfile } from './usePublicProfile';
 import { getPublicDisplayName } from './people.utils';
+import type { PublicProfile } from './people.types';
+
+/** Etiquetas de UI para el rol del perfil público. */
+const ROLE_LABELS: Record<PublicProfile['role'], string> = {
+  user: 'Usuario',
+  moderator: 'Moderador',
+  admin: 'Administrador',
+};
+
+/** Formatea `createdAt` ISO a fecha larga en es-ES, o `—` si es inválida. */
+function formatJoinedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('es-ES', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
 
 /**
  * Perfil público de otro usuario (o el propio si el id coincide).
  * Misma familia visual que `/profile`, sin edición aquí.
+ * Datos: `GET /users/:id/profile` + acciones de amistad.
  */
 export function PublicProfilePage() {
   const params = useParams<{ userId: string }>();
   const userId = params.userId;
   const [shellSearch, setShellSearch] = useState('');
   const profile = usePublicProfile(userId);
+  const user = profile.profile;
 
   return (
     <ProtectedRoute>
@@ -49,7 +70,10 @@ export function PublicProfilePage() {
               {profile.isSelf && (
                 <Link
                   href="/profile"
-                  className={buttonClassName({ variant: 'secondary', size: 'sm' })}
+                  className={buttonClassName({
+                    variant: 'secondary',
+                    size: 'sm',
+                  })}
                 >
                   Editar mi perfil
                 </Link>
@@ -65,7 +89,7 @@ export function PublicProfilePage() {
               pulse
               description="Cargando perfil…"
             />
-          ) : !profile.profile ? (
+          ) : !user ? (
             <EmptyState
               icon="person_off"
               title="Usuario no encontrado"
@@ -74,28 +98,52 @@ export function PublicProfilePage() {
           ) : (
             <section className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}>
               <div className="flex flex-wrap items-center gap-4">
-                <UserAvatar user={profile.profile} size="lg" />
+                <UserAvatar user={user} size="lg" />
                 <div className="min-w-0 space-y-1">
                   <p className="truncate text-lg font-semibold text-on-surface">
-                    {getPublicDisplayName(profile.profile)}
+                    {getPublicDisplayName(user)}
                   </p>
                   <p className="truncate text-sm text-on-surface-variant">
-                    @{profile.profile.username}
+                    @{user.username}
                   </p>
-                  {profile.profile.online !== undefined && (
+                  {user.online !== undefined && (
                     <p className="text-xs text-on-surface-variant">
-                      {profile.profile.online ? 'En línea' : 'Desconectado'}
+                      {user.online ? 'En línea' : 'Desconectado'}
                     </p>
                   )}
                 </div>
               </div>
 
-              {profile.profile.email && (
+              <div className="space-y-3">
                 <div>
-                  <p className={uiStyles.formLabel}>Correo</p>
-                  <p className="text-sm text-on-surface">{profile.profile.email}</p>
+                  <p className={uiStyles.formLabel}>Username</p>
+                  <p className="text-sm text-on-surface">@{user.username}</p>
                 </div>
-              )}
+                <div>
+                  <p className={uiStyles.formLabel}>Nombre visible</p>
+                  <p className="text-sm text-on-surface">
+                    {user.displayName?.trim() || '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className={uiStyles.formLabel}>Biografía</p>
+                  <p className="whitespace-pre-wrap text-sm text-on-surface">
+                    {user.bio?.trim() || '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className={uiStyles.formLabel}>Miembro desde</p>
+                  <p className="text-sm text-on-surface">
+                    {formatJoinedAt(user.createdAt)}
+                  </p>
+                </div>
+                <div>
+                  <p className={uiStyles.formLabel}>Rol</p>
+                  <p className="text-sm text-on-surface">
+                    {ROLE_LABELS[user.role] ?? user.role}
+                  </p>
+                </div>
+              </div>
 
               <FriendActionButtons
                 status={profile.status}

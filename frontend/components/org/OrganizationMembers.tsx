@@ -40,8 +40,11 @@ export function OrganizationMembers() {
             role={form.addRole}
             canAssignAdmin={form.canManageOrgAdmins}
             isBusy={form.isBusy}
+            suggestions={form.suggestions}
+            isSearching={form.isSearching}
             onUsernameChange={form.setAddUsername}
             onRoleChange={form.setAddRole}
+            onSelectSuggestion={form.selectSuggestion}
             onSubmit={form.handleAddMember}
           />
         )}

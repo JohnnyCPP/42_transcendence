@@ -2,21 +2,26 @@
  * Cliente tipado people / friends (API real).
  *
  * Rutas: ver contrato en `people.types.ts`.
- * Pendiente de BE: solicitudes salientes y perfil público genérico.
+ * Pendiente FE: presencia friends (WS/REST).
  */
 
 import { apiFetch } from '@/lib/apiClient';
 import type {
   ApiFriendUser,
   ApiIncomingRequest,
+  ApiOutgoingRequest,
+  ApiPublicProfile,
   ApiPublicUser,
   FriendRequest,
   FriendshipStatus,
+  PublicProfile,
   PublicUser,
 } from './people.types';
 import {
   mapApiFriend,
   mapApiIncomingRequest,
+  mapApiOutgoingRequest,
+  mapApiPublicProfile,
   mapApiUser,
   resolveFriendshipStatus,
 } from './people.utils';
@@ -32,21 +37,12 @@ export async function searchUsers(query: string): Promise<PublicUser[]> {
   return data.users.map(mapApiUser);
 }
 
-/**
- * Perfil ajeno sin endpoint público aún.
- * Solo resuelve si el usuario está en amigos o en una solicitud entrante.
- */
-export async function getPublicUser(userId: string): Promise<PublicUser> {
-  const friends = await listFriends();
-  const friend = friends.find((item) => item.id === userId);
-  if (friend) return friend;
-
-  // sessionUserId no es necesario para leer fromUser; usamos '' en el stub toUser.
-  const incoming = await listIncomingRequests('');
-  const fromIncoming = incoming.find((req) => req.fromUserId === userId);
-  if (fromIncoming) return fromIncoming.fromUser;
-
-  throw new Error('Perfil público no disponible todavía.');
+/** `GET /users/:id/profile` — perfil público de cualquier usuario activo. */
+export async function getPublicUser(userId: string): Promise<PublicProfile> {
+  const data = await apiFetch<{ user: ApiPublicProfile }>(
+    `/users/${userId}/profile`
+  );
+  return mapApiPublicProfile(data.user);
 }
 
 /** `GET /friends` */
@@ -67,35 +63,40 @@ export async function listIncomingRequests(
   );
 }
 
-/**
- * Solicitudes salientes: sin endpoint BE.
- * Devuelve `[]` para no romper la UI de la pestaña Solicitudes.
- */
+/** `GET /friends/requests/outgoing` */
 export async function listOutgoingRequests(
-  _sessionUserId: string
+  sessionUserId: string
 ): Promise<FriendRequest[]> {
-  return [];
+  const data = await apiFetch<{ requests: ApiOutgoingRequest[] }>(
+    '/friends/requests/outgoing'
+  );
+  return data.requests.map((request) =>
+    mapApiOutgoingRequest(request, sessionUserId)
+  );
 }
 
 /**
- * Estado de amistad compuesto (friends + incoming).
- * Pasa `outgoingIds` para recordar solicitudes enviadas en cliente.
+ * Estado de amistad compuesto (friends + incoming + outgoing).
+ * Una sola ronda de fetches en paralelo.
  */
 export async function getFriendshipStatus(
   sessionUserId: string,
-  targetUserId: string,
-  outgoingIds: Set<string> = new Set()
+  targetUserId: string
 ): Promise<FriendshipStatus> {
   if (sessionUserId && targetUserId === sessionUserId) return 'self';
 
-  const [friends, incomingRequests] = await Promise.all([
+  const [friends, incomingRequests, outgoingRequests] = await Promise.all([
     listFriends(),
     listIncomingRequests(sessionUserId),
+    listOutgoingRequests(sessionUserId),
   ]);
 
   const friendIds = new Set(friends.map((friend) => friend.id));
   const incomingFromIds = new Map(
     incomingRequests.map((request) => [request.fromUserId, request.id] as const)
+  );
+  const outgoingIds = new Set(
+    outgoingRequests.map((request) => request.toUserId)
   );
 
   return resolveFriendshipStatus(
