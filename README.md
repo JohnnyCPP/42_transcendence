@@ -45,6 +45,7 @@
 │   │   ├── boards
 │   │   ├── cards
 │   │   ├── comments
+│   │   ├── friends
 │   │   ├── lists
 │   │   ├── organizations
 │   │   ├── publicApi
