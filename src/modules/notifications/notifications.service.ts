@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationsRepository } from "./notifications.repository.js";
-import type { NotificationDispatcher } from "./notifications.dispatcher.js";
+import type { NotificationDispatcher } from "../../ws/notifications.js";
 import type { Notification, NotificationType, NotificationEntityType } from "./notifications.types.js";
 import { AppError } from "../../shared/errors/AppError.js";
 

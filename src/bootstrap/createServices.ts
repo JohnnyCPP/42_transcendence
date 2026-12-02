@@ -3,8 +3,9 @@ import { AuthenticationService } from "../modules/authentication/authentication.
 import { BoardsService } from "../modules/boards/boards.service.js";
 import { CardsService } from "../modules/cards/cards.service.js";
 import { CommentsService } from "../modules/comments/comments.service.js";
-import { FriendsService, noopFriendsPresence, type FriendsPresence } from "../modules/friends/friends.service.js";
+import { FriendsService } from "../modules/friends/friends.service.js";
 import { ListsService } from "../modules/lists/lists.service.js";
+import { NotificationsService } from "../modules/notifications/notifications.service.js";
 import { OrganizationsService } from "../modules/organizations/organizations.service.js";
 import { PublicApiService } from "../modules/publicApi/publicApi.service.js";
 import { RecoveryCodesService } from "../modules/twoFactor/recoveryCodes.service.js";
@@ -16,6 +17,8 @@ import { TotpService } from "../modules/twoFactor/totp.service.js";
 import { TwoFactorService } from "../modules/twoFactor/twoFactor.service.js";
 import { UsersService } from "../modules/users/users.service.js";
 import { noopBoardEvents } from "../ws/boardEvents.js";
+import { noopPresenceService, type PresenceService } from "../ws/presenceService.js";
+import { WebSocketNotificationDispatcher } from "../ws/notificationRooms.js";
 import type { BoardEventPublisher } from "../ws/boardEvents.js";
 import type { Repositories } from "./createRepositories.js";
 
@@ -28,6 +31,7 @@ export	type	Services =
 	commentsService: CommentsService;
 	friendsService: FriendsService;
 	listsService: ListsService;
+	notificationsService: NotificationsService;
 	organizationsService: OrganizationsService;
 	publicApiService: PublicApiService;
 	recoveryCodesService: RecoveryCodesService;
@@ -39,13 +43,15 @@ export	type	Services =
 
 export	function	createServices(repositories: Repositories,
 									boardEvents: BoardEventPublisher = noopBoardEvents,
-									presence: FriendsPresence = noopFriendsPresence): Services
+									presence: PresenceService = noopPresenceService): Services
 {
 	let	apiKeysService;
 	let	authenticationService;
 	let	boardsService;
 	let	cardsService;
 	let	listsService;
+	let	notificationDispatcher;
+	let	notificationsService;
 	let	organizationsService;
 	let	publicApiService;
 	let	recoveryCodesService;
@@ -76,6 +82,8 @@ export	function	createServices(repositories: Repositories,
 	const commentsService = new CommentsService(repositories.commentsRepository, cardsService);
 	const friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
 	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
+	notificationDispatcher = new WebSocketNotificationDispatcher(presence);
+	notificationsService = new NotificationsService(repositories.notificationsRepository, notificationDispatcher);
 	return {
 
 		apiKeysService,
@@ -85,6 +93,7 @@ export	function	createServices(repositories: Repositories,
 		commentsService,
 		friendsService,
 		listsService,
+		notificationsService,
 		organizationsService,
 		publicApiService,
 		recoveryCodesService,
