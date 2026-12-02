@@ -7,6 +7,7 @@ import { InMemoryApiKeysRepository } from "../modules/apiKeys/apiKeys.repository
 import { InMemoryAuthenticationRepository } from "../modules/authentication/authentication.repository.js";
 import { InMemoryBoardsRepository } from "../modules/boards/boards.repository.js";
 import { InMemoryCardsRepository } from "../modules/cards/cards.repository.js";
+import { InMemoryNotificationsRepository } from "../modules/notifications/notifications.repository.js";
 import { InMemoryOrganizationsRepository } from "../modules/organizations/organizations.repository.js";
 import { InMemoryRegistrationRepository } from "../modules/authentication/registration.repository.js";
 import { InMemorySessionsRepository } from "../modules/sessions/sessions.repository.js";
@@ -18,6 +19,7 @@ import { PrismaAuthenticationRepository } from "../modules/authentication/authen
 import { PrismaBoardsRepository } from "../modules/boards/boards.prismaRepository.js";
 import { PrismaCardsRepository } from "../modules/cards/cards.prismaRepository.js";
 import { PrismaListsRepository } from "../modules/lists/lists.prismaRepository.js";
+import { PrismaNotificationsRepository } from "../modules/notifications/notifications.prismaRepository.js";
 import { PrismaOrganizationsRepository } from "../modules/organizations/organizations.prismaRepository.js";
 import { PrismaRegistrationRepository } from "../modules/authentication/registration.prismaRepository.js";
 import { PrismaSessionsRepository } from "../modules/sessions/sessions.prismaRepository.js";
@@ -28,6 +30,7 @@ import type { AuthenticationRepository } from "../modules/authentication/authent
 import type { BoardsRepository } from "../modules/boards/boards.repository.js";
 import type { CardsRepository } from "../modules/cards/cards.repository.js";
 import type { ListsRepository } from "../modules/lists/lists.repository.js";
+import type { NotificationsRepository } from "../modules/notifications/notifications.repository.js";
 import type { OrganizationsRepository } from "../modules/organizations/organizations.repository.js";
 import type { PrismaClient } from "@prisma/client";
 import type { RegistrationRepository } from "../modules/authentication/registration.repository.js";
@@ -44,6 +47,7 @@ export	type	Repositories =
 	commentsRepository: CommentsRepository;
 	friendsRepository: FriendsRepository;
 	listsRepository: ListsRepository;
+	notificationsRepository: NotificationsRepository;
 	organizationsRepository: OrganizationsRepository;
 	registrationRepository: RegistrationRepository;
 	sessionsRepository: SessionsRepository;
@@ -60,6 +64,7 @@ export	function	createRepositories(prismaClient: PrismaClient | null): Repositor
 	let		commentsRepository: CommentsRepository;
 	let		friendsRepository: FriendsRepository;
 	let		listsRepository: ListsRepository;
+	let		notificationsRepository: NotificationsRepository;
 	let		organizationsRepository: OrganizationsRepository;
 	let		registrationRepository: RegistrationRepository;
 	let		sessionsRepository: SessionsRepository;
@@ -76,6 +81,7 @@ export	function	createRepositories(prismaClient: PrismaClient | null): Repositor
 		commentsRepository = new InMemoryCommentsRepository();
 		friendsRepository = new InMemoryFriendsRepository();
 		listsRepository = new InMemoryListsRepository();
+		notificationsRepository = new InMemoryNotificationsRepository();
 		organizationsRepository = new InMemoryOrganizationsRepository((organizationId, userId) => inMemoryBoardsRepository.removeUserFromOrganization(organizationId, userId));
 		sessionsRepository = new InMemorySessionsRepository();
 		twoFactorRepository = new InMemoryTwoFactorRepository();
@@ -99,6 +105,7 @@ export	function	createRepositories(prismaClient: PrismaClient | null): Repositor
 		commentsRepository = new PrismaCommentsRepository(prismaClient);
 		friendsRepository = new PrismaFriendsRepository(prismaClient);
 		listsRepository = new PrismaListsRepository(prismaClient);
+		notificationsRepository = new PrismaNotificationsRepository(prismaClient);
 		organizationsRepository = new PrismaOrganizationsRepository(prismaClient);
 		registrationRepository = new PrismaRegistrationRepository(prismaClient);
 		sessionsRepository = new PrismaSessionsRepository(prismaClient);
@@ -114,6 +121,7 @@ export	function	createRepositories(prismaClient: PrismaClient | null): Repositor
 		commentsRepository,
 		friendsRepository,
 		listsRepository,
+		notificationsRepository,
 		organizationsRepository,
 		registrationRepository,
 		sessionsRepository,
