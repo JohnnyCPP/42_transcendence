@@ -43,6 +43,14 @@ export	class	CardsService
 		return (await this.getCardWithList(cardId, actorUserId, permission)).card;
 	}
 
+	// Tablero de la tarjeta, si el usuario tiene ese permiso sobre ella (Story 9.4).
+	async	getBoardIdOfCard(cardId: string,
+							 actorUserId: string,
+							 permission: "read" | "write"): Promise<string>
+	{
+		return (await this.getCardWithList(cardId, actorUserId, permission)).list.boardId;
+	}
+
 	async	updateCard(input: UpdateCardInput): Promise<Card>
 	{
 		let	card;

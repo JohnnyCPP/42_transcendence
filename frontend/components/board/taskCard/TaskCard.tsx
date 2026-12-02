@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { ConfirmDialog, Icon, uiStyles } from '@/components/ui';
 import { TaskItem, TaskPriority } from '@/types/board';
+import type { CardEditor } from '@/lib/useBoardSocket';
+import CardEditors from './CardEditors';
 
 const priorityLabels: Record<TaskPriority, string> = {
   Low: 'Baja',
@@ -14,6 +16,8 @@ const priorityLabels: Record<TaskPriority, string> = {
 
 interface TaskCardProps {
   task: TaskItem;
+  /** Otras personas con esta tarjeta abierta (Story 9.4). */
+  editors?: CardEditor[];
   isDragging?: boolean;
   onClick?: () => void;
   onDuplicate?: () => void;
@@ -139,6 +143,7 @@ function TaskCardMeta({ task }: { task: TaskItem }) {
 
 export default function TaskCard({
   task,
+  editors,
   isDragging,
   onClick,
   onDuplicate,
@@ -166,6 +171,8 @@ export default function TaskCard({
         </h3>
 
         <TaskCardMeta task={task} />
+
+        <CardEditors editors={editors} />
       </div>
 
       <ConfirmDialog
