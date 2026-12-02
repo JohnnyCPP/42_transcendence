@@ -1,16 +1,19 @@
-export	type	NotificationType =
-	| "card_assigned"
-	| "comment_added"
-	| "card_moved"
-	| "card_due_date_changed"
-	| "card_deleted"
-	| "org_member_added"
-	| "org_member_removed"
-	| "org_role_changed"
-	| "board_member_added"
-	| "board_member_removed"
-	| "board_invitation"
-	| "org_invitation";
+export	const	NOTIFICATION_TYPES = {
+	CARD_ASSIGNED: "card_assigned",
+	COMMENT_ADDED: "comment_added",
+	CARD_MOVED: "card_moved",
+	CARD_DUE_DATE_CHANGED: "card_due_date_changed",
+	CARD_DELETED: "card_deleted",
+	ORG_MEMBER_ADDED: "org_member_added",
+	ORG_MEMBER_REMOVED: "org_member_removed",
+	ORG_ROLE_CHANGED: "org_role_changed",
+	BOARD_MEMBER_ADDED: "board_member_added",
+	BOARD_MEMBER_REMOVED: "board_member_removed",
+	BOARD_INVITATION: "board_invitation",
+	ORG_INVITATION: "org_invitation",
+} as const;
+
+export	type	NotificationType = typeof NOTIFICATION_TYPES[keyof typeof NOTIFICATION_TYPES];
 
 export	type	NotificationEntityType = "card" | "board" | "organization" | "user";
 
@@ -18,10 +21,12 @@ export	type	Notification = {
 	id: string;
 	userId: string;
 	actorId: string | null;
-	type: NotificationType;
-	entityType: NotificationEntityType;
 	entityId: string;
+
+	type: NotificationType;
+	entityType: string;
 	payload: Record<string, unknown>;
+
 	readAt: Date | null;
 	createdAt: Date;
 	deletedAt: Date | null;
