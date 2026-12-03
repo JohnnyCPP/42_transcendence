@@ -95,6 +95,28 @@ export	class	CardsService
 				payload: { cardId: card.id, cardTitle: card.title, boardId: list.boardId }
 			});
 		}
+		const dueDateChanged = input.dueDate !== undefined &&
+								(current.dueDate?.getTime() ?? null) !== (input.dueDate?.getTime() ?? null);
+		if (dueDateChanged)
+		{
+			for (const userId of card.assigneeIds)
+			{
+				void this.notificationsService.notify({
+					userId,
+					actorId: input.actorUserId,
+					type: NOTIFICATION_TYPES.CARD_DUE_DATE_CHANGED,
+					entityType: "card",
+					entityId: card.id,
+					payload: {
+						cardId: card.id,
+						cardTitle: card.title,
+						boardId: list.boardId,
+						dueDate: card.dueDate ? card.dueDate.toISOString() : null,
+						previousDueDate: current.dueDate ? current.dueDate.toISOString() : null,
+					},
+				});
+			}
+		}
 		return card;
 	}
 
@@ -111,6 +133,28 @@ export	class	CardsService
 		// Si cambia de tablero, en el de origen la tarjeta simplemente desaparece.
 		if (sourceList.boardId !== targetList.boardId)
 			this.boardEvents.publish(sourceList.boardId, { type: "card:deleted", cardId: card.id, listId: fromListId }, input.actorUserId);
+		if (sourceList.id !== targetList.id)
+		{
+			for (const userId of current.assigneeIds)
+			{
+				void this.notificationsService.notify({
+					userId,
+					actorId: input.actorUserId,
+					type: NOTIFICATION_TYPES.CARD_MOVED,
+					entityType: "card",
+					entityId: card.id,
+					payload: {
+						cardId: card.id,
+						cardTitle: card.title,
+						fromListId: sourceList.id,
+						fromListName: sourceList.name,
+						toListId: targetList.id,
+						toListName: targetList.name,
+						boardId: targetList.boardId,
+					},
+				});
+			}
+		}
 		return card;
 	}
 
@@ -121,6 +165,22 @@ export	class	CardsService
 
 		card = await this.cardsRepository.archive(current.id, current.listId);
 		this.boardEvents.publish(list.boardId, { type: "card:deleted", cardId: card.id, listId: card.listId }, input.actorUserId);
+		for (const userId of current.assigneeIds)
+		{
+			void this.notificationsService.notify({
+				userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.CARD_DELETED,
+				entityType: "card",
+				entityId: card.id,
+				payload: {
+					cardId: card.id,
+					cardTitle: current.title,
+					boardId: list.boardId,
+					listId: card.listId,
+				},
+			});
+		}
 		return card;
 	}
 
