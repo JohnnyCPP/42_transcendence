@@ -10,6 +10,15 @@ export	type	PublicProfile = Pick<User, "id" | "username" | "displayName" | "avat
 // Un usuario presente en un tablero: su perfil público y desde cuándo está.
 export	type	PresenceUser = PublicProfile & { joinedAt: string };
 
+// Quién edita una tarjeta (Story 9.4). displayName ya trae el username si no tiene nombre.
+export	type	CardEditor = {
+	cardId: string;
+	userId: string;
+	username: string;
+	displayName: string;
+	avatarUrl: string | null;
+};
+
 export	type	WsAuth = {
 	user: User;
 	sessionId: string;
@@ -34,7 +43,9 @@ declare module "fastify"
 export	const	clientMessageSchema = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("subscribe:friends") }),
 	z.object({ type: z.literal("subscribe:board"), boardId: z.string().min(1) }),
-	z.object({ type: z.literal("unsubscribe:board"), boardId: z.string().min(1) })
+	z.object({ type: z.literal("unsubscribe:board"), boardId: z.string().min(1) }),
+	z.object({ type: z.literal("card:editing:start"), boardId: z.string().min(1), cardId: z.string().min(1) }),
+	z.object({ type: z.literal("card:editing:stop"), boardId: z.string().min(1), cardId: z.string().min(1) })
 ]);
 
 export	type	ClientMessage = z.infer<typeof clientMessageSchema>;

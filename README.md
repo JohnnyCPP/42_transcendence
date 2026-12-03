@@ -229,10 +229,14 @@ Messages are JSON objects with a `type` field. Client messages are validated wit
 | --- | --- | --- |
 | client → server | `{"type":"subscribe:board","boardId"}` | When opening a board |
 | client → server | `{"type":"unsubscribe:board","boardId"}` | Optional; closing the socket also leaves every board |
-| server → subscriber | `{"type":"presence:list","boardId","users":[...]}` | Confirms the subscription and lists who is already viewing the board, including the subscriber |
+| client → server | `{"type":"card:editing:start","boardId","cardId"}` | The user opens the task modal of a card (Story 9.4) |
+| client → server | `{"type":"card:editing:stop","boardId","cardId"}` | The user closes the task modal |
+| server → subscriber | `{"type":"presence:list","boardId","users":[...],"editing":[...]}` | Confirms the subscription and lists who is already viewing the board, including the subscriber, and who is editing which card (without the subscriber's own cards) |
 | server → room | `{"type":"presence:joined","boardId","user"}` | Another user starts viewing the board |
 | server → room | `{"type":"presence:left","boardId","userId"}` | A user stops viewing the board or disconnects |
-| server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE` or `BOARD_FORBIDDEN` |
+| server → room | `{"type":"card:editing:started","boardId","cardId","userId","username","displayName","avatarUrl"}` | Another user opens a card; sent once per user and card |
+| server → room | `{"type":"card:editing:stopped","boardId","cardId","userId"}` | That user closes the card in their last tab, leaves the board, disconnects, or the card is deleted |
+| server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE`, `BOARD_FORBIDDEN`, `CARD_EDIT_FORBIDDEN` or `BOARD_NOT_SUBSCRIBED` |
 
 Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`, `avatarUrl`); in presence messages they also carry `joinedAt`, the time their first tab joined the board. Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
 
@@ -284,6 +288,19 @@ No unique-constraint error (`P2002`) reaches the user in any of these cases: pos
 - Archiving a card or a list does not take a version, so archiving wins over an edit that is in progress; that edit then gets `404`.
 - Renaming a list sends the version the page shows when the rename is confirmed, so it only protects against changes that have not reached the page yet. The rename dialog does not show errors; after a 409 the board is refetched and keeps the other rename.
 - Moves always append the card to the bottom of the target list, also when the target is the same list: there is no drag-and-drop reordering of cards yet.
+
+#### Editing indicators (Story 9.4)
+
+When a user opens the task modal of a card, the board page sends `card:editing:start`, and `card:editing:stop` when the modal closes. The server checks that the card belongs to that board and that the user can edit it (`write` permission, so observers cannot announce anything), and that the socket is subscribed to the board. Then it sends `card:editing:started` to the other users of the room. Every card where someone else is editing shows their avatars and "Ana está editando" at the bottom, and the open task modal says when someone else has the same task open, so the user knows that saving may end in the conflict described above.
+
+- **Where it is stored:** only in memory, next to the board presence in `BoardRooms`: each user's presence keeps `Map<cardId, Set<socket>>`. Nothing is written to the database.
+- **One indicator per user and card:** a repeated start does nothing, and a user with the same card open in two tabs is announced once; `card:editing:stopped` is sent when the last of those tabs closes the modal. A socket edits one card per board at a time: opening another card stops the previous one.
+- **Always cleared:** leaving the board (`unsubscribe:board`), closing the tab or a socket removed by the heartbeat stops every card of that socket, and the room gets `card:editing:stopped` before `presence:left`. Deleting a card, or moving it to another board, also clears its indicators.
+- **Own indicators are not shown:** the user's own sockets never receive their `started`/`stopped` messages, and `presence:list` leaves out the subscriber's own cards.
+- **Reconnection:** the page forgets the indicators when the connection drops (the new `presence:list` brings them back) and sends `card:editing:start` again after subscribing if the modal is still open, because the server forgot it when the old socket closed.
+- **Order:** messages from one socket are handled one at a time, in order. Otherwise a `stop` sent right after a `start` could be handled while the `start` is still checking permissions in the database, and the card would stay marked.
+
+To check it, open the same board in a normal window and in a private window with another member, and open a task in one of them: the card shows the editor's avatar in the other window, and it disappears when the modal closes or the window is closed. DevTools → Network → WS shows the `card:editing:*` messages. `test/integration/websocket.routes.test.ts` covers each rule above.
 
 #### Real-time resilience
 
@@ -655,7 +672,7 @@ The suite has multiple layers, each with its own configuration, runtime characte
 | TEST-6 | Concurrency tests | Card moves and creations run in parallel in the PostgreSQL suite to prove that `@@unique(list_id, position)` holds under contention and that every move publishes exactly one WebSocket event. | P, R | `WEB-TEST`, `WEB-RT` |
 | TEST-7 | RBAC permission matrix tests | Every allowed and forbidden transition in the global, organization, and board role matrices is exercised in both the in-memory and PostgreSQL suites. | P, J | `WEB-TEST`, `UM-RBAC` |
 | TEST-8 | 2FA lifecycle tests | TOTP enrollment, confirmation, replay rejection, recovery-code consumption, and disable/regenerate flows run against a disposable PostgreSQL container. | P, J | `WEB-TEST`, `UM-2FA` |
-| TEST-9 | WebSocket route tests | Subscription, presence join/leave, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-9 | WebSocket route tests | Subscription, presence join/leave, editing indicators, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
 | TEST-10 | Shell-based smoke suite | `test/smoke/public-api.sh` exercises the public API end-to-end against the live Compose stack, including rate-limit and revocation paths. | J | `WEB-TEST`, `WEB-API` |
 | TEST-11 | Coverage tooling | `@vitest/coverage-v8` is configured for both the unit and in-memory integration suites, producing per-file coverage reports. | J | `WEB-TEST` |
 | TEST-12 | Isolated test data and credentials | Every disposable runner uses test-only credentials and an ephemeral database; the application's primary database is never touched by tests. | R, J | `WEB-TEST` |
@@ -766,6 +783,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
 | RT-9 | Live board mutations | Events carry `entityId`, `actorUserId` and `timestamp`; the socket that made the change is skipped (`X-Socket-Id`); REST results and live events go through the same idempotent `applyBoardEvent`, also during a resync. | R | `WEB-RT`, `WEB-COLLAB` |
 | RT-10 | Concurrent edits | Cards and lists carry a `version`; a write made from an old version gets `409` and the page refetches; older events are ignored; tested with two users against PostgreSQL. | R | `WEB-RT`, `WEB-COLLAB` |
+| RT-11 | Editing indicators | `card:editing:started`/`card:editing:stopped` show who has a card open, on the card and in the task modal; one indicator per user and card, in memory only, cleared on close, disconnect or card deletion. | R | `WEB-RT`, `WEB-COLLAB` |
 
 ### Public API
 
@@ -924,11 +942,11 @@ This table shows that every claimed module is backed by at least one feature abo
 | Module | Points | Backing features |
 |---|---|---|
 | `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
-| `WEB-RT` | 2 | RT-1 through RT-10; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-RT` | 2 | RT-1 through RT-11; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
 | `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
-| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10 |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10, RT-11 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
 | `UM-2FA` | 1 | 2FA-1 through 2FA-5 |

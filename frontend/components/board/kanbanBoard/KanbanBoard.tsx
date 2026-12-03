@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BoardColumn, BoardFilters } from '@/types/board';
 import { EmptyState, Icon, TextInputDialog } from '@/components/ui';
 import KanbanColumn from '../kanbanColumn';
 import TaskModal from '../taskModal/TaskModal';
 import { useKanbanState } from './useKanbanState';
 import { useKanbanHandlers } from './useKanbanHandlers';
-import { useBoardSocket } from '@/lib/useBoardSocket';
+import { useBoardSocket, type CardEditor } from '@/lib/useBoardSocket';
 import { useBoardSync } from '../useBoardSync';
 import type { BoardPresenceState } from '../boardPresence/BoardPresence';
 
@@ -58,7 +58,7 @@ export default function KanbanBoard({
   // Tras reconectar se recarga el tablero por REST: los eventos perdidos
   // mientras no había conexión no se reenvían.
   const { applyEvent, resync, cancelResync } = useBoardSync(boardId, setColumns);
-  const { status: socketStatus, presentUsers } = useBoardSocket(boardId, {
+  const { status: socketStatus, presentUsers, editors, setEditingCard } = useBoardSocket(boardId, {
     onEvent: applyEvent,
     onReconnect: resync,
   });
@@ -72,6 +72,20 @@ export default function KanbanBoard({
   useEffect(() => {
     onPresenceChange?.({ users: presentUsers, status: socketStatus });
   }, [onPresenceChange, presentUsers, socketStatus]);
+
+  // Story 9.4: mientras el modal de una tarjeta está abierto, los demás lo ven.
+  const editingCardId = canWrite ? selectedTask?.id ?? null : null;
+
+  useEffect(() => {
+    setEditingCard(editingCardId);
+  }, [editingCardId, setEditingCard]);
+
+  const editorsByCard = useMemo(() => {
+    const byCard: Record<string, CardEditor[]> = {};
+
+    for (const editor of editors) (byCard[editor.cardId] ??= []).push(editor);
+    return byCard;
+  }, [editors]);
 
   // Acciones de interacción del tablero (create list/card ya van al API).
   const {
@@ -141,6 +155,7 @@ export default function KanbanBoard({
           canWrite={canWrite}
           key={column.id}
           column={column}
+          editorsByCard={editorsByCard}
           onAddTask={handleAddTask}
           onTaskClick={handleTaskClick}
           onDuplicateTask={handleDuplicateTask}
@@ -166,6 +181,7 @@ export default function KanbanBoard({
           currentColumnId={selectedColumnId}
           columns={columns}
           canWrite={canWrite}
+          otherEditors={editorsByCard[selectedTask.id]}
           onClose={() => setSelectedTask(null)}
           onSave={handleSaveTask}
           onDelete={handleDeleteTask}
