@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiFetch } from '@/lib/apiClient';
 import { useRoles } from '@/lib/useRoles';
+import { searchUsers } from '@/components/people/peopleApi';
+import type { PublicUser } from '@/components/people/people.types';
 import { useOrg } from './useOrg';
 import type {
   AssignableOrganizationRole,
@@ -15,11 +17,14 @@ export type OrganizationMemberRow = {
   user: { username: string; displayName: string | null } | null;
 };
 
+const SEARCH_DEBOUNCE_MS = 300;
+
 /**
  * Estado y handlers de miembros del workspace activo.
  *
  * - GET/PUT/DELETE `/organizations/:id/members[/:userId]`
  * - POST `/organizations/:id/members` body `{ username, role }`
+ * - Sugerencias de alta: `GET /users/search?q=` (debounce)
  */
 export function useOrganizationMembers() {
   const { activeOrganization } = useOrg();
@@ -34,6 +39,8 @@ export function useOrganizationMembers() {
   const [addUsername, setAddUsername] = useState('');
   const [addRole, setAddRole] =
     useState<AssignableOrganizationRole>('member');
+  const [suggestions, setSuggestions] = useState<PublicUser[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
 
   const organizationId = activeOrganization?.id;
   const canAddMember = canManageOrganization;
@@ -68,6 +75,45 @@ export function useOrganizationMembers() {
       setAddRole('member');
     }
   }, [canManageOrgAdmins, addRole]);
+
+  /** Busca candidatos al escribir; excluye miembros ya en el workspace. */
+  useEffect(() => {
+    if (!canAddMember) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const q = addUsername.trim();
+    if (!q) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const memberIds = new Set(members.map((member) => member.userId));
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setIsSearching(true);
+      void searchUsers(q)
+        .then((users) => {
+          if (cancelled) return;
+          setSuggestions(users.filter((user) => !memberIds.has(user.id)));
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSuggestions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearching(false);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [addUsername, canAddMember, members]);
 
   const canChangeRole = useCallback(
     (member: OrganizationMemberRow) =>
@@ -132,6 +178,12 @@ export function useOrganizationMembers() {
     }
   }, [organizationId, memberToRemove, isBusy, loadMembers]);
 
+  /** Rellena el input con el username elegido y cierra sugerencias. */
+  const selectSuggestion = useCallback((user: PublicUser) => {
+    setAddUsername(user.username);
+    setSuggestions([]);
+  }, []);
+
   const handleAddMember = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -158,6 +210,7 @@ export function useOrganizationMembers() {
         });
         setAddUsername('');
         setAddRole('member');
+        setSuggestions([]);
         await loadMembers();
       } catch (err) {
         setError(
@@ -210,6 +263,9 @@ export function useOrganizationMembers() {
     setAddUsername,
     addRole,
     setAddRole,
+    suggestions,
+    isSearching,
+    selectSuggestion,
     handleAddMember,
   };
 }

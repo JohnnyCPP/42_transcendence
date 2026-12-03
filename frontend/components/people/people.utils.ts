@@ -1,4 +1,14 @@
-import type { ApiFriendUser, ApiIncomingRequest, ApiPublicUser, FriendRequest, PublicUser, FriendshipStatus } from './people.types';
+import type {
+  ApiFriendUser,
+  ApiIncomingRequest,
+  ApiOutgoingRequest,
+  ApiPublicProfile,
+  ApiPublicUser,
+  FriendRequest,
+  FriendshipStatus,
+  PublicProfile,
+  PublicUser,
+} from './people.types';
 
 /** Nombre visible o fallback a @username. */
 export function getPublicDisplayName(user: PublicUser): string {
@@ -58,11 +68,37 @@ export function mapApiIncomingRequest(
 }
 
 /**
+ * Mapea una solicitud saliente del API al modelo UI.
+ *
+ * El BE solo manda `recipient`; `fromUser` es un stub del usuario de sesión
+ * (la UI de salientes solo pinta `toUser`).
+ */
+export function mapApiOutgoingRequest(
+  request: ApiOutgoingRequest,
+  sessionUserId: string
+): FriendRequest {
+  return {
+    id: request.id,
+    fromUserId: sessionUserId,
+    toUserId: request.recipient.id,
+    createdAt: request.createdAt,
+    fromUser: {
+      id: sessionUserId,
+      username: '',
+      displayName: null,
+      avatarUrl: null,
+    },
+    toUser: mapApiUser(request.recipient),
+  };
+}
+
+/**
  * Resuelve el estado de amistad en memoria.
  *
- * `incomingFromIds`: mapa `fromUserId → requestId`.
- * `outgoingIds`: ids a los que enviamos solicitud (optimista / caché local
- * hasta que el BE liste salientes).
+ * Prioridad: self → friends → incoming → outgoing → none.
+ *
+ * @param incomingFromIds - mapa `fromUserId → requestId`
+ * @param outgoingIds - ids a los que enviamos solicitud (API + optimista)
  */
 export function resolveFriendshipStatus(
   sessionUserId: string,
@@ -76,4 +112,17 @@ export function resolveFriendshipStatus(
   if (incomingFromIds.has(targetUserId)) return 'incoming';
   if (outgoingIds.has(targetUserId)) return 'outgoing';
   return 'none';
+}
+
+/** Mapea el perfil público del API al modelo UI. */
+export function mapApiPublicProfile(user: ApiPublicProfile): PublicProfile {
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl,
+    bio: user.bio,
+    createdAt: user.createdAt,
+    role: user.role,
+  };
 }
