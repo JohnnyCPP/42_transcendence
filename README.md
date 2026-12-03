@@ -974,6 +974,55 @@ Total minor modules: 5 points
 
 Calculation of total points: (7 pt * 2 pt) + 5 pt = 19 points
 
+### Real-time updates and real-time collaboration are two modules
+
+We claim two distinct modules: (1) Real-time updates via WebSockets — the infrastructure that pushes server-side changes to connected clients. (2) Real-time collaborative features — the shared experience layer on top of that infrastructure: presence (who is viewing), live awareness (who is editing what), and conflict-free concurrent editing. The two are related but distinct; the first is a transport, the second is a collaboration feature.
+
+In practice, the first module knows nothing about boards, cards or users working together: it would work the same for any other data. The second one decides who is on a board, what each change means for the others, and what happens when two people change the same thing. The interpretation we chose for the collaboration module, and why, is recorded in [document/md/decisions.md](document/md/decisions.md).
+
+#### Web: real-time updates via WebSockets (Major, `WEB-RT`, Epic 5)
+
+The transport: one authenticated, long-lived connection per browser tab that the server can push to and that survives restarts.
+
+| What | Where |
+| --- | --- |
+| WebSocket proxy in the custom HTTPS server: forwards `wss://localhost/ws` to Fastify | [`frontend/server.mjs`](frontend/server.mjs) |
+| `/ws` endpoint, message dispatch and graceful shutdown | [`src/ws/registerWebSocket.ts`](src/ws/registerWebSocket.ts) |
+| Authentication of the upgrade with the session cookie (`4401` otherwise) | [`src/ws/authenticateSocket.ts`](src/ws/authenticateSocket.ts) |
+| Validation of every client message with zod | [`src/ws/types.ts`](src/ws/types.ts) |
+| Heartbeat: ping every 30 s, dead sockets terminated after 60 s | [`src/ws/heartbeat.ts`](src/ws/heartbeat.ts) |
+| Interface the services use to push an event to a board, without knowing about sockets | [`src/ws/boardEvents.ts`](src/ws/boardEvents.ts) |
+| Client connection, reconnection with exponential backoff and jitter, resubscription | [`frontend/lib/useBoardSocket.ts`](frontend/lib/useBoardSocket.ts) |
+
+Features: RT-1, RT-2, RT-4 to RT-8. Tests: [`test/integration/websocket.routes.test.ts`](test/integration/websocket.routes.test.ts) (authentication, validation, subscriptions, cleanup of dropped sockets) and [`src/ws/heartbeat.test.ts`](src/ws/heartbeat.test.ts).
+
+#### Web: real-time collaborative features (Minor, `WEB-COLLAB`, Epic 9)
+
+The collaboration layer: who is on the board, what the others are doing, and no lost or corrupted data when two people change the same thing.
+
+| What | Where |
+| --- | --- |
+| Presence store: who is viewing each board, one entry per user however many tabs they have | `BoardRooms` (`join`, `leave`, `remove`) in [`src/ws/boardRooms.ts`](src/ws/boardRooms.ts); shown by [`BoardPresence.tsx`](frontend/components/board/boardPresence/BoardPresence.tsx) |
+| Fan-out of every change to the board's room, skipping the socket that made it | `this.boardEvents.publish(...)` in [`src/modules/cards/cards.service.ts`](src/modules/cards/cards.service.ts) and [`src/modules/lists/lists.service.ts`](src/modules/lists/lists.service.ts); `BoardRooms.publish` and [`src/ws/originSocket.ts`](src/ws/originSocket.ts) |
+| Applying changes on the board page: REST results and live events, idempotent, older versions ignored | [`applyBoardEvent.ts`](frontend/components/board/applyBoardEvent.ts), [`useBoardSync.ts`](frontend/components/board/useBoardSync.ts), [`useKanbanHandlers.ts`](frontend/components/board/kanbanBoard/useKanbanHandlers.ts) |
+| Conflict resolution transaction: row lock, version check and write in one transaction, `409` for a stale write | `lockActiveCard`, `update` and `move` in [`src/modules/cards/cards.prismaRepository.ts`](src/modules/cards/cards.prismaRepository.ts); `update` in [`src/modules/lists/lists.prismaRepository.ts`](src/modules/lists/lists.prismaRepository.ts) |
+| Unique positions under concurrent moves: per-list advisory lock and retries | `retryPositions` and `lockActiveLists` in [`src/modules/cards/cards.prismaRepository.ts`](src/modules/cards/cards.prismaRepository.ts) |
+| Live awareness: who is editing which card | `startEditing` and `stopEditing` in [`src/ws/boardRooms.ts`](src/ws/boardRooms.ts); [`CardEditors.tsx`](frontend/components/board/taskCard/CardEditors.tsx) and the notice in [`TaskModal.tsx`](frontend/components/board/taskModal/TaskModal.tsx) |
+
+Features: RT-3, RT-9 to RT-11, CARD-2, LIST-2. Tests: presence, live mutations and editing indicators in [`test/integration/websocket.routes.test.ts`](test/integration/websocket.routes.test.ts); two users editing the same card and list against PostgreSQL in [`test/integration/concurrency.postgres.test.ts`](test/integration/concurrency.postgres.test.ts) (`npm run test:cards:integration`). How each part works is described in [WebSockets](#websockets), [Concurrent edits](#concurrent-edits-story-93) and [Editing indicators](#editing-indicators-story-94).
+
+#### Real-time collaboration demo (two browsers, about 90 seconds)
+
+Before starting: run `docker compose up --build`, register two users (Alice and Bob) at `https://localhost/signup`, and as Alice create a workspace, add Bob to it as a member in the workspace settings, and create a board with two lists and one card. Use a normal window for Alice and a private window (or another browser) for Bob, so that they do not share the session cookie.
+
+1. **Presence.** Alice opens the board. Bob opens the same board. Within two seconds, each header shows both avatars. Hovering an avatar shows the name.
+2. **Live changes.** Alice creates a card, edits its title, and moves it to the other list. Bob's board shows each change at once, without reloading.
+3. **Who is editing.** Alice opens the card. In Bob's board, the card shows Alice's avatar and "Alice está editando". Bob opens the same card: his task modal says that Alice is editing it.
+4. **Concurrent edit.** With both modals open on that card, Alice changes the title and saves. Then Bob changes the title and saves. Bob's save is rejected without losing anything: his modal keeps what he typed and says that someone else changed the task, and his board shows Alice's title. Both boards now show the same card. Bob reopens the task and can save again on top of Alice's change.
+5. **Leaving.** Alice closes her window. Within a second, Bob's header no longer shows her, and no card shows her as editing.
+
+Optional: with both windows open, run `docker compose restart fastify`. Both boards show that the real-time connection is down, reconnect on their own, and keep working.
+
 - **User Management — Organization system** ([three-minute organizations demo](document/md/organizations.md))
 
 ## Individual Contributions
