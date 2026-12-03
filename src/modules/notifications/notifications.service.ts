@@ -16,7 +16,9 @@ export	type	NotifyInput = {
 export	class	NotificationsService
 {
 	constructor(private readonly repository: NotificationsRepository,
-				private readonly dispatcher: NotificationDispatcher) {}
+				private readonly dispatcher: NotificationDispatcher, 
+			    private readonly logError: (error: unknown, context: string) => void = () => {})
+	{}
 
 	async	notify(input: NotifyInput): Promise<void>
 	{
@@ -24,16 +26,23 @@ export	class	NotificationsService
 
 		if (input.userId === input.actorId)
 			return;
-		notification = await this.repository.create({
-			id: randomUUID(),
-			userId: input.userId,
-			actorId: input.actorId,
-			type: input.type,
-			entityType: input.entityType,
-			entityId: input.entityId,
-			payload: input.payload ?? {}
-		});
-		this.dispatcher.dispatch(notification);
+		try 
+		{
+			notification = await this.repository.create({
+				id: randomUUID(),
+				userId: input.userId,
+				actorId: input.actorId,
+				type: input.type,
+				entityType: input.entityType,
+				entityId: input.entityId,
+				payload: input.payload ?? {}
+			});
+			this.dispatcher.dispatch(notification);
+		}
+		catch (error) 
+		{
+			this.logError(error, `notifications.notify:${input.type}`);
+		}
 	}
 
 	async	notifyMany(inputs: NotifyInput[]): Promise<void>

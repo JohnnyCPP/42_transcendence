@@ -1,5 +1,6 @@
 export	const	NOTIFICATION_TYPES = {
 	CARD_ASSIGNED: "card_assigned",
+	CARD_UNASSIGNED: "card_unassigned",
 	COMMENT_ADDED: "comment_added",
 	CARD_MOVED: "card_moved",
 	CARD_DUE_DATE_CHANGED: "card_due_date_changed",

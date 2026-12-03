@@ -15,6 +15,8 @@ export	type	Card = {
 	dueDate: Date | null;
 	version: number;
 
+	assigneeIds: string[];
+
 	createdAt: Date;
 	updatedAt: Date;
 	archivedAt: Date | null;
@@ -41,6 +43,7 @@ export	type	UpdateCardInput = {
 	description?: string | null;
 	dueDate?: Date | null;
 	// Versión que el cliente vio por última vez; si ya no es la actual, 409.
+	assigneeIds?: string[];
 	version?: number;
 };
 
@@ -70,6 +73,8 @@ export	const	cardSchema = z.object({
 	position: z.number().int(),
 	dueDate: z.date().nullable(),
 	version: z.number().int(),
+
+	assigneeIds: z.array(z.string()),
 
 	createdAt: z.date(),
 	updatedAt: z.date(),
@@ -190,6 +195,8 @@ export	const	updateCardDocs = {
 		priority: z.enum(cardPriorities).optional(),
 		description: z.string().trim().max(5000).optional().nullable(),
 		dueDate: z.coerce.date().nullable().optional(),
+		assigneeIds: z.array(z.string()).optional()
+		.describe("Full desired set of assignee user IDs. Omit to leave unchanged, pass [] to remove all."),
 		version: expectedVersion
 	}),
 

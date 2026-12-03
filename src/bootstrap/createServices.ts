@@ -42,13 +42,16 @@ export	type	Services =
 };
 
 export	function	createServices(repositories: Repositories,
-									boardEvents: BoardEventPublisher = noopBoardEvents,
-									presence: PresenceService = noopPresenceService): Services
+								   boardEvents: BoardEventPublisher = noopBoardEvents,
+								   presence: PresenceService = noopPresenceService, 
+								   logError: (error: unknown, context: string) => void = () => {}): Services
 {
 	let	apiKeysService;
 	let	authenticationService;
 	let	boardsService;
 	let	cardsService;
+	let	commentsService;
+	let	friendsService;
 	let	listsService;
 	let	notificationDispatcher;
 	let	notificationsService;
@@ -75,15 +78,15 @@ export	function	createServices(repositories: Repositories,
 								  new ScryptPasswordHasher(), 
 								  sessionsService,
 								  twoFactorService);
-	organizationsService = new OrganizationsService(repositories.organizationsRepository, usersService);
-	boardsService = new BoardsService(repositories.boardsRepository, organizationsService);
-	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
-	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents);
-	const commentsService = new CommentsService(repositories.commentsRepository, cardsService);
-	const friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
-	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
 	notificationDispatcher = new WebSocketNotificationDispatcher(presence);
-	notificationsService = new NotificationsService(repositories.notificationsRepository, notificationDispatcher);
+	notificationsService = new NotificationsService(repositories.notificationsRepository, notificationDispatcher, logError);
+	organizationsService = new OrganizationsService(repositories.organizationsRepository, usersService, notificationsService);
+	boardsService = new BoardsService(repositories.boardsRepository, organizationsService, notificationsService);
+	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
+	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents, notificationsService);
+	commentsService = new CommentsService(repositories.commentsRepository, cardsService, notificationsService);
+	friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
+	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
 	return {
 
 		apiKeysService,

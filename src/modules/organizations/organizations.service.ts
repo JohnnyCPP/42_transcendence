@@ -4,16 +4,19 @@ import {
   canManageOrganization,
   type OrganizationsRepository
 } from './organizations.repository.js';
+import { NOTIFICATION_TYPES } from '../notifications/notifications.types.js';
 import type { CreateOrganizationInput, Organization, OrganizationWithRole, UpdateOrganizationInput } from './organizations.types.js';
 import type { OrganizationMember, OrganizationRole } from './organizations.types.js';
 import { defaultPagination, type Page, type PaginationInput } from '../../shared/pagination.js';
 import type { UsersService } from '../users/users.service.js';
+import type { NotificationsService } from "../notifications/notifications.service.js";
 
 export class OrganizationsService 
 {
   constructor(
     private readonly organizationsRepository: OrganizationsRepository,
-    private readonly usersService: UsersService
+    private readonly usersService: UsersService,
+	private readonly notificationsService: NotificationsService
   ) {}
 
   createOrganization(input: CreateOrganizationInput): Promise<OrganizationWithRole> 

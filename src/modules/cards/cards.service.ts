@@ -1,17 +1,20 @@
 import { defaultPagination } from "../../shared/pagination.js";
 import { notFound } from "../../shared/errors/httpErrors.js";
+import { NOTIFICATION_TYPES } from "../notifications/notifications.types.js";
 import type { ArchiveCardInput, Card, CreateCardInput, MoveCardInput, UpdateCardInput } from "./cards.types.js";
 import type { CardsRepository } from "./cards.repository.js";
 import type { BoardEventPublisher } from "../../ws/boardEvents.js";
 import type { BoardList } from "../lists/lists.types.js";
 import type { ListsService } from "../lists/lists.service.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
 
 export	class	CardsService
 {
 	constructor(private readonly cardsRepository: CardsRepository,
 				private readonly listsService: ListsService,
-				private readonly boardEvents: BoardEventPublisher) {}
+				private readonly boardEvents: BoardEventPublisher,
+			    private readonly notificationsService: NotificationsService) {}
 
 	async	createCard(input: CreateCardInput): Promise<Card>
 	{
@@ -53,11 +56,45 @@ export	class	CardsService
 
 	async	updateCard(input: UpdateCardInput): Promise<Card>
 	{
-		let	card;
 		const	{ card: current, list } = await this.getCardWithList(input.cardId, input.actorUserId, "write");
+		const	before = new Set(current.assigneeIds);
+		const	desired = input.assigneeIds !== undefined ? new Set(input.assigneeIds) : before;
+		const	added = [...desired].filter((id) => !before.has(id));
+		const	removed = [...before].filter((id) => !desired.has(id));
 
-		card = await this.cardsRepository.update({ ...input, cardId: current.id }, current.listId);
+		if (added.length > 0)
+		{
+			await this.cardsRepository.assertAssigneesHaveBoardAccess(current.id, added);
+		}
+		const card = await this.cardsRepository.update({ ...input, cardId: current.id }, current.listId);
 		this.boardEvents.publish(list.boardId, { type: "card:updated", card }, input.actorUserId);
+		for (const userId of added)
+		{
+			void this.notificationsService.notify({
+				userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.CARD_ASSIGNED,
+				entityType: "card",
+				entityId: card.id,
+				payload: {
+					cardId: card.id,
+					cardTitle: card.title,
+					boardId: list.boardId,
+					listId: card.listId
+				}
+			});
+		}
+		for (const userId of removed)
+		{
+			void this.notificationsService.notify({
+				userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.CARD_UNASSIGNED,
+				entityType: "card",
+				entityId: card.id,
+				payload: { cardId: card.id, cardTitle: card.title, boardId: list.boardId }
+			});
+		}
 		return card;
 	}
 

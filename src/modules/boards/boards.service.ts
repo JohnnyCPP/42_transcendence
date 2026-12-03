@@ -1,16 +1,20 @@
 import { badRequest, forbidden, notFound } from "../../shared/errors/httpErrors.js";
 import { BOARD_ROLE, BOARD_ROLES, ORG_ROLE } from "../authorization/roles.js";
 import { defaultPagination } from "../../shared/pagination.js";
+import { NOTIFICATION_TYPES } from '../notifications/notifications.types.js';
 import type { Board, BoardMember, CreateBoardInput, UpdateBoardInput } from "./boards.types.js";
 import type { BoardRole } from "../authorization/roles.js";
 import type { BoardsRepository } from "./boards.repository.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
 import type { OrganizationsService } from "../organizations/organizations.service.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
 
 export	class	BoardsService
 {
 	constructor(private readonly boardsRepository: BoardsRepository,
-				private readonly organizationsService: OrganizationsService) {}
+				private readonly organizationsService: OrganizationsService,
+			    private readonly notificationsService: NotificationsService) 
+	{}
 
 	async	createBoard(input: CreateBoardInput): Promise<Board>
 	{

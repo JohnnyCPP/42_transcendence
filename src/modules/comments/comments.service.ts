@@ -1,9 +1,15 @@
 import { notFound } from '../../shared/errors/httpErrors.js';
+import { NOTIFICATION_TYPES } from '../notifications/notifications.types.js';
 import type { CardsService } from '../cards/cards.service.js';
 import type { CommentsRepository } from './comments.repository.js';
+import type { NotificationsService } from "../notifications/notifications.service.js";
 
 export class CommentsService {
-  constructor(private readonly repository: CommentsRepository, private readonly cardsService: CardsService) {}
+
+  constructor(private readonly repository: CommentsRepository, 
+			  private readonly cardsService: CardsService, 
+			  private readonly notificationsService: NotificationsService) 
+  {}
 
   async list(cardId: string, actorUserId: string) {
     await this.cardsService.getCardForUser(cardId, actorUserId);

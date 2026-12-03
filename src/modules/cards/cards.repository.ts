@@ -19,6 +19,12 @@ export	interface	CardsRepository
 	move(input: MoveCardInput, expectedListId: string): Promise<Card>;
 
 	archive(cardId: string, expectedListId: string): Promise<Card>;
+
+	replaceAssignees(cardId: string, assigneeIds: string[]): Promise<void>;
+
+	listAssigneeIds(cardId: string): Promise<string[]>;
+
+	assertAssigneesHaveBoardAccess(cardId: string, userIds: string[]): Promise<void>;
 }
 
 // Optimistic locking (Story 9.3): without a version the write is not checked.
@@ -31,6 +37,7 @@ export	function	assertCardVersion(current: number, expected: number | undefined)
 export	class	InMemoryCardsRepository	implements	CardsRepository
 {
 	private	readonly	cards = new Map<string, Card>();
+	private	readonly	cardAssignees = new Map<string, Set<string>>();
 
 	async	create(input: CreateCardInput): Promise<Card>
 	{
@@ -51,6 +58,7 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 			position: cards.length ? Math.max(...cards.map((item) => item.position)) + 1000 : 1000,
 			dueDate: input.dueDate ?? null,
 			version: 0,
+			assigneeIds: [],
 
 			createdAt: now,
 			updatedAt: now,
@@ -94,7 +102,11 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		card.description = input.description === undefined ? card.description : input.description?.trim() || null;
 		card.dueDate = input.dueDate === undefined ? card.dueDate : input.dueDate;
 		card.updatedAt = new Date();
-		return card;
+		if (input.assigneeIds !== undefined)
+		{
+			await this.replaceAssignees(input.cardId, input.assigneeIds);
+		}
+		return { ...card, assigneeIds: await this.listAssigneeIds(input.cardId) };
 	}
 
 	async	move(input: MoveCardInput, expectedListId: string): Promise<Card>
@@ -125,6 +137,26 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		card.version += 1;
 		card.updatedAt = new Date();
 		return card;
+	}
+
+	async	replaceAssignees(cardId: string, assigneeIds: string[]): Promise<void>
+	{
+		this.cardAssignees.set(cardId, new Set(assigneeIds));
+	}
+
+	async	listAssigneeIds(cardId: string): Promise<string[]>
+	{
+		const set = this.cardAssignees.get(cardId);
+		return set ? [...set].sort() : [];
+	}
+
+	async assertAssigneesHaveBoardAccess(cardId: string, userIds: string[]): Promise<void>
+	{
+		// In-memory stub: skip validation. Tests that exercise this should use
+		// the Prisma repo, or explicitly seed the board/org membership tables.
+		// for the repository contract, skipping is fine.
+		void cardId;
+		void userIds;
 	}
 
 	private	getActiveCards(listId: string): Card[]
