@@ -11,7 +11,7 @@ No forma parte del entregable funcional; sirve para onboarding, handoff y defens
 
 - El usuario abre el navegador → ve pantallas (login, dashboard, tablero…).
 - Auth, workspaces (orgs + miembros), boards, **kanban (lists/cards/priority)**, 2FA, perfil (UI) y RBAC hablan con el **backend** (o dejan contrato listo si el endpoint aún falta).
-- Sin mocks de producto: lo que se muestra está cableado al API (notificaciones UI en espera de módulo WEB-NOTIF).
+- Sin mocks de producto: lo que se muestra está cableado al API. Notificaciones: UI lista (`/notifications` + campana); cliente listo al contrato WEB-NOTIF (BE pendiente de merge).
 
 En una frase: **Next.js pinta la UI; el backend guarda usuarios, sesión, workspaces, boards, listas, cards y seguridad de cuenta.**
 
@@ -164,6 +164,9 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | `/workspace/settings` | `app/workspace/settings/page.tsx` | Hub del workspace activo: editar name/slug, archivar (`DELETE`, owner) + miembros. **Protegida** + `RequireActiveOrg`. |
 | `/settings` | `app/settings/page.tsx` | Seguridad de cuenta (reauth, password, 2FA + QR; `securityApi`). **Protegida**. |
 | `/profile` | `app/profile/page.tsx` | Perfil propio (displayName, bio y correo). **Protegida**. |
+| `/people` | `app/people/page.tsx` | Buscar usuarios, amigos, solicitudes. **Protegida**. |
+| `/people/[userId]` | `app/people/[userId]/page.tsx` | Perfil público (`GET /users/:id/profile`). **Protegida**. |
+| `/notifications` | `app/notifications/page.tsx` | Lista completa de notificaciones (WEB-NOTIF). **Protegida**. |
 | `/security` | `app/security/page.tsx` | **Redirect** a `/settings` (bookmarks antiguos). |
 | `/users` | `app/users/page.tsx` | Gestión de usuarios (mod/admin; `GET/PATCH/DELETE /users`). **Protegida** + rol. |
 | `/boards` | `app/boards/page.tsx` | Listado de tableros de la org activa (API). **Protegida** + `RequireActiveOrg`. |
@@ -193,9 +196,16 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 
 ### `layout/` — marco de la app autenticada
 - `AppShell.tsx` — Sidebar + Header + `<main>`.
-- `Header.tsx` + `header/` — búsqueda, notificaciones, perfil/logout (`ProfileMenu` → `/profile` + `/settings`).
+- `Header.tsx` + `header/` — búsqueda, notificaciones (campana + bocadillo), perfil/logout (`ProfileMenu` → `/profile` + `/settings`).
 - `Sidebar.tsx` + `sidebar/` — logo (workspace activo), nav Panel / Workspace / Tableros / Usuarios (si rol), CTA “Crear proyecto” (si `canCreateBoard`).
 - `LegalLinks.tsx` / `LegalDocumentLayout.tsx` — Privacy y Terms.
+
+### `notifications/` — WEB-NOTIF
+- `notificationsApi.ts` — `GET /notifications`, `GET /notifications/unread-count`, `POST …/:id/read`, `POST …/read-all` (sin soft-delete en v1).
+- `useNotifications.ts` — lista + badge; marcar una / todas (optimista).
+- `NotificationsPanel.tsx` + `NotificationButton` (header) — bocadillo con recientes + “Todas las notificaciones”.
+- `NotificationsPage.tsx` — `/notifications`.
+- Deep-link v1: navega a board/people/workspace según `resource`/`link` (sin abrir modal de card).
 
 ### `org/` — organization (= workspace en UI)
 - `OrgProvider.tsx` + `useOrg.ts` — `GET/POST/PATCH/DELETE /organizations`; org activa en `localStorage`.
@@ -204,7 +214,7 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 - `OrganizationCard.tsx` / `CreateOrganizationForm.tsx` — UI del switcher (`/workspace`).
 - `WorkspaceSettingsPage.tsx` + `useWorkspaceSettings.ts` — hub: editar/archivar (gates `canManageOrganization` / `canArchiveOrganization`) + miembros.
 - `OrganizationMembers.tsx` + `useOrganizationMembers.ts` — lista, cambiar rol, retirar (`ConfirmDialog`), add-member form.
-- `AddOrganizationMemberForm.tsx` — username + rol; llama `POST …/members`.
+- `AddOrganizationMemberForm.tsx` — búsqueda con sugerencias (`GET /users/search`) + rol; `POST …/members`.
 - `org.types.ts` — roles, `ORGANIZATION_ROLE_LABELS`, barrel `index.ts`.
 
 ### `settings/` — seguridad de cuenta (`/settings`)
@@ -317,9 +327,11 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 **Fuera de la app de sesión (otros módulos):** `/api/v1/public/*`, `/api/v1/api-keys`.
 
 **People / friends (épica 13 FE):** UI en `/people` + `/people/[userId]`; cliente `components/people/peopleApi.ts`.
-Cableado: `GET /users/search`, `GET/POST/DELETE /friends…`, accept/decline.
-Pendiente BE: listado de solicitudes salientes; perfil público genérico (`GET /users/:id` sigue siendo mod/admin).
-Presencia live de amigos (WS `subscribe:friends`): fuera de este FE por ahora (`online` llega en `GET /friends`).
+Cableado: `GET /users/search`, `GET /users/:id/profile`, friends + incoming/outgoing, accept/decline/remove.
+Presencia live de amigos (WS `subscribe:friends`): fuera de este FE (`online` llega en `GET /friends`).
+
+**Notificaciones (WEB-NOTIF):** UI campana + `/notifications`; cliente `components/notifications/notificationsApi.ts`.
+Contrato FE listo; falta BE en main y afinar mapper al shape JSON final.
 
 Body auth: `username` + `password` (+ `email` opcional en register). **Sin JWT en localStorage.**  
 Kanban: `components/board/boardApi.ts` + mappers; handlers en `useKanbanHandlers`.
@@ -382,7 +394,7 @@ Auth login/signup: contenedor + vista + formulario.
 
 ### C) Mock → real por etapas
 Auth, orgs/workspace (incl. miembros), boards, lists/cards (con **priority**), 2FA y RBAC de board ya van al API.  
-Sin mocks residuales de producto. Notificaciones: stub en header a la espera del módulo.
+Sin mocks residuales de producto. Notificaciones: UI lista; cableado al contrato WEB-NOTIF (BE pendiente).
 
 ### D) Layout compuesto
 `AppShell` + `header/` + `sidebar/`.
@@ -441,22 +453,24 @@ No hay librerías extra de clases: solo el helper `cx`.
 - Añadir miembro por username: `POST /organizations/:id/members` con `{ username, role }`.
 
 - Perfil propio: UI `/profile` + `GET/PATCH /users/me` (`displayName`, `bio` y `email`) + avatar.
-- People / friends: `/people` (buscar, amigos, solicitudes) cableado a API; salientes en caché de sesión hasta endpoint BE.
+- People / friends: `/people` + perfil público; search, friends, incoming/outgoing, mutaciones.
+- Notificaciones: UI campana + `/notifications` contra contrato Johnny (list / unread-count / read / read-all).
 
 ### Funcional limitado / en espera
-- Notificaciones (header): stub hasta WEB-NOTIF
 - Privacy, Terms, 404 (estáticos OK)
 - Share board: copiar URL
 - Contador de recovery codes restantes: **no** en settings (opcional)
-- Perfil público `/people/[userId]`: solo amigo o solicitud entrante
+- Notificaciones: espera BE WEB-NOTIF en main (FE ya consume las rutas acordadas)
 
 ### Pendiente de cablear / decidir
+- Ajustar mapper de notificaciones al JSON final del BE + smoke test
+- Presencia WS de amigos (otro owner)
 - Reorder de listas (`POST …/lists/reorder`) + UI
 - Miembros de board
-- Solicitudes salientes (endpoint BE) + presencia WS de amigos (otro owner)
 - Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)
 - Tests de auth / utils kanban
+- Login por email (requiere cambio BE; hoy es username)
 
 ---
 
@@ -648,4 +662,4 @@ Si alguien propone instalarlas (u otro cambio de este sistema): se habla en equi
 
 ---
 
-*Última actualización: eliminados mocks (assignees, Activity/Velocity), forgot-password y favorite board; notificaciones en espera; people/friends cableado.*
+*Última actualización: UI notificaciones (campana + `/notifications`) sin stub; people/friends + perfil público/outgoing cableados; docs alineadas al contrato WEB-NOTIF.*
