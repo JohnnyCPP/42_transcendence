@@ -34,7 +34,7 @@ export class InMemoryOrganizationsRepository implements OrganizationsRepository
   private readonly members = new Map<string, OrganizationMember>();
 
   async listMembers(organizationId: string): Promise<OrganizationMember[]> {
-    return [...this.members.values()].filter((member) => member.organizationId === organizationId);
+    return [...this.members.values()].filter((member) => member.organizationId === organizationId).map((member) => ({ ...member }));
   }
 
   async createWithOwner(input: CreateOrganizationInput): Promise<OrganizationWithRole> 
@@ -111,7 +111,8 @@ export class InMemoryOrganizationsRepository implements OrganizationsRepository
 
   async findMember(organizationId: string, userId: string): Promise<OrganizationMember | null> 
   {
-    return this.members.get(memberKey(organizationId, userId)) ?? null;
+    const member = this.members.get(memberKey(organizationId, userId));
+    return member ? { ...member } : null;
   }
 
   async upsertMember(input: SetOrganizationMemberInput): Promise<OrganizationMember>
@@ -125,7 +126,7 @@ export class InMemoryOrganizationsRepository implements OrganizationsRepository
       joinedAt: current?.joinedAt ?? new Date()
     };
     this.members.set(key, member);
-    return member;
+    return { ...member };
   }
 
   async createMember(input: SetOrganizationMemberInput): Promise<OrganizationMember>
@@ -134,7 +135,7 @@ export class InMemoryOrganizationsRepository implements OrganizationsRepository
     if (this.members.has(key)) throw conflict('User is already a member', 'ORGANIZATION_MEMBER_EXISTS');
     const member = { organizationId: input.organizationId, userId: input.userId, role: input.role, joinedAt: new Date() };
     this.members.set(key, member);
-    return member;
+    return { ...member };
   }
 
   async update(input: UpdateOrganizationInput): Promise<Organization> 
@@ -151,17 +152,21 @@ export class InMemoryOrganizationsRepository implements OrganizationsRepository
         throw conflict('Organization slug already exists', 'ORGANIZATION_SLUG_EXISTS');
       }
     }
-
-    organization.name = input.name?.trim() ?? organization.name;
-    organization.slug = nextSlug;
-    organization.description = input.description === undefined ? organization.description : input.description?.trim() || null;
-    organization.updatedAt = new Date();
-    return organization;
+    const updated: Organization = {
+      ...organization,
+      name: input.name?.trim() ?? organization.name,
+      slug: nextSlug,
+      description: input.description === undefined ? organization.description : input.description?.trim() || null,
+      updatedAt: new Date(),
+    };
+    this.organizations.set(input.organizationId, updated);
+    return { ...updated };
   }
 
   async archive(organizationId: string): Promise<void> {
     const organization = this.organizations.get(organizationId);
-    if (organization) organization.archivedAt = new Date();
+    if (organization)
+		this.organizations.set(organizationId, { ...organization, archivedAt: new Date() });
   }
 
   async removeMember(organizationId: string, userId: string): Promise<void> {

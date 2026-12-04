@@ -37,7 +37,14 @@ export async function registerCommentRoutes(app: FastifyInstance, service: Comme
 			response: createCommentDocs.response,
 			security: createCommentDocs.security
   } },
-    async (request) => ({ comment: await service.create(request.params.cardId, request.currentUser!.id, request.body.content) }));
+    async (request) => { 
+		const user = request.currentUser!;
+		const comment = await service.create(request.params.cardId, user.id, request.body.content, {
+			username: user.username,
+			displayName: user.displayName ?? user.username
+		});
+		return { comment };
+	});
 
   typed.patch('/api/v1/cards/:cardId/comments/:commentId', { preHandler: auth, schema: { 
 			tags: updateCommentDocs.tags,

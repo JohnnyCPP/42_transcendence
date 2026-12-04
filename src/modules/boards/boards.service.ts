@@ -84,7 +84,6 @@ export	class	BoardsService
 	}
 
 	async	setBoardMemberRole(input: {
-
 		boardId: string;
 		actorUserId: string;
 		userId: string;
@@ -92,20 +91,56 @@ export	class	BoardsService
 	}): Promise<BoardMember>
 	{
 		let	board;
+		let	existing;
+		let	membership;
 
 		if (!BOARD_ROLES.includes(input.role))
 			throw badRequest("Invalid board role", "INVALID_ROLE");
 		board = await this.getByBoardIdAndUserId(input.boardId, input.actorUserId, "admin");
 		await this.organizationsService.getOrganizationForUser(board.organizationId, input.userId);
-		return this.boardsRepository.upsertMember(input);
+		existing = await this.boardsRepository.findMember(board.id, input.userId);
+		membership = await this.boardsRepository.upsertMember(input);
+		if (!existing)
+		{
+			void this.notificationsService.notify({
+				userId: input.userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.BOARD_MEMBER_ADDED,
+				entityType: "board",
+				entityId: board.id,
+				payload: {
+					boardId: board.id,
+					boardName: board.name,
+					organizationId: board.organizationId,
+					role: input.role,
+				},
+			});
+		}
+		return membership;
 	}
 
-	async removeBoardMember(boardId: string, actorUserId: string, userId: string): Promise<void>
+	async	removeBoardMember(boardId: string, actorUserId: string, userId: string): Promise<void>
 	{
-		await this.getByBoardIdAndUserId(boardId, actorUserId, "admin");
-		if (!(await this.boardsRepository.findMember(boardId, userId)))
+		let	board;
+		let	target;
+
+		board = await this.getByBoardIdAndUserId(boardId, actorUserId, "admin");
+		target = await this.boardsRepository.findMember(boardId, userId);
+		if (!target)
 			throw notFound("Board member not found", "BOARD_MEMBER_NOT_FOUND");
 		await this.boardsRepository.removeMember(boardId, userId);
+		void this.notificationsService.notify({
+			userId,
+			actorId: actorUserId,
+			type: NOTIFICATION_TYPES.BOARD_MEMBER_REMOVED,
+			entityType: "board",
+			entityId: board.id,
+			payload: {
+				boardId: board.id,
+				boardName: board.name,
+				organizationId: board.organizationId,
+			},
+		});
 	}
 
 	private	async	resolveBoardRole(board: Board, userId: string): Promise<BoardRole>

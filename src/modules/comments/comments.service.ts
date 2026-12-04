@@ -15,10 +15,39 @@ export class CommentsService {
     await this.cardsService.getCardForUser(cardId, actorUserId);
     return this.repository.list(cardId);
   }
-  async create(cardId: string, actorUserId: string, content: string) {
-    await this.cardsService.getCardForUser(cardId, actorUserId, 'write');
-    return this.repository.create(cardId, actorUserId, content);
-  }
+
+	async	create(cardId: string, actorUserId: string, content: string, actorInfo?: { username: string; displayName: string })
+	{
+		const card = await this.cardsService.getCardForUser(cardId, actorUserId, 'write');
+		const comment = await this.repository.create(cardId, actorUserId, content);
+		const recipientIds = new Set<string>([
+			...card.assigneeIds,
+			card.createdById
+		]);
+
+		recipientIds.delete(actorUserId);
+		for (const userId of recipientIds)
+		{
+			void this.notificationsService.notify({
+				userId,
+				actorId: actorUserId,
+				type: NOTIFICATION_TYPES.COMMENT_ADDED,
+				entityType: 'card',
+				entityId: cardId,
+				payload: {
+					cardId,
+					cardTitle: card.title,
+					boardId: undefined,
+					commentId: comment.id,
+					commentPreview: content.trim().slice(0, 120),
+					actorUsername: actorInfo?.username,
+					actorDisplayName: actorInfo?.displayName,
+				}
+			});
+		}
+		return comment;
+	}
+
   async update(cardId: string, id: string, actorUserId: string, content: string) {
     await this.cardsService.getCardForUser(cardId, actorUserId, 'write');
     const item = await this.repository.findById(id);
