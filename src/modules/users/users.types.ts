@@ -74,11 +74,11 @@ export const getMyProfileDocs = {
 export const updateMyProfileDocs = {
 	tags: ["Users"],
 	summary: "Update your profile",
-	description: "Updates only display name, bio and email. Including email requires recent reauthentication. Use null to clear an optional field.",
+	description: "Updates only display name, bio and email. Including email requires recent reauthentication. Use null to clear an optional display name or bio.",
 	body: z.strictObject({
 		displayName: z.string().trim().min(1).max(100).nullable().optional(),
 		bio: z.string().trim().max(500).nullable().optional(),
-		email: z.email().max(254).nullable().optional()
+		email: z.email().max(254).optional()
 	}).refine((value) => Object.keys(value).length > 0),
 	response: {
 		200: profileResponse,
@@ -214,7 +214,7 @@ export	const	updateUserDocs = {
 
 	body: z.object({
 		displayName: z.string().trim().min(1).max(100).nullable().optional(),
-		email: z.string().email().max(254).nullable().optional(),
+		email: z.string().email().max(254).optional(),
 		role: z.enum(GLOBAL_ROLES).optional(),
 		status: z.enum(["active", "disabled"]).optional()
 	}).refine((value) => Object.keys(value).length > 0, {

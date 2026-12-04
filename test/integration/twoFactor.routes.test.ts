@@ -7,10 +7,10 @@ it('2FA endpoint responses do not expose stored fields', async () => {
   const app = await buildApp();
   onTestFinished(() => app.close());
   // Register and reauthenticate before configuring a second factor.
-  const registration = await app.inject({ method: 'POST', url: '/api/v1/register', payload: { username: 'schema-user', password: 'a secure password' } });
+  const registration = await app.inject({ method: 'POST', url: '/api/v1/register', payload: { username: 'schema-user', email: 'schema-user@example.com', password: 'SecurePassword1' } });
   expect(registration.statusCode).toBe(200);
   const cookie = registration.headers['set-cookie'].split(';')[0];
-  const reauth = await app.inject({ method: 'POST', url: '/api/v1/reauthenticate', headers: { cookie }, payload: { password: 'a secure password' } });
+  const reauth = await app.inject({ method: 'POST', url: '/api/v1/reauthenticate', headers: { cookie }, payload: { password: 'SecurePassword1' } });
   expect(reauth.statusCode).toBe(200);
   const setup = await app.inject({ method: 'POST', url: '/api/v1/two-factor/begin', headers: { cookie } });
   expect(setup.statusCode).toBe(200);

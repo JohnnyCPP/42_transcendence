@@ -70,6 +70,22 @@ export class FriendsService {
     return contacts.map(({ user }) => ({ ...user, onlineStatus: this.presence.isOnline(user.id) ? 'online' as const : 'offline' as const }));
   }
 
+  async listProfileFriends(profileUserId: string, viewerId: string) {
+    const profileUser = await this.users.findById(profileUserId);
+    if (profileUser?.status !== 'active') throw notFound('User not found', 'USER_NOT_FOUND');
+
+    const contacts = await this.listContacts(profileUserId, 'accepted');
+    const visibleIds = profileUserId === viewerId
+      ? new Set(contacts.map(({ user }) => user.id))
+      : new Set((await this.listContacts(viewerId, 'accepted')).map(({ user }) => user.id));
+    return contacts.map(({ user }) => ({
+      ...user,
+      onlineStatus: user.id === viewerId || visibleIds.has(user.id)
+        ? (this.presence.isOnline(user.id) ? 'online' as const : 'offline' as const)
+        : null
+    }));
+  }
+
   async resolveRequest(id: string, recipientId: string, action: 'accept' | 'decline'): Promise<void> {
     if (!(await this.repository.resolveRequest(id, recipientId, action))) {
       throw notFound('Pending friend request not found', 'FRIEND_REQUEST_NOT_FOUND');

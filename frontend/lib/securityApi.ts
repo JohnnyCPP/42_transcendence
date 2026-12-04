@@ -22,7 +22,7 @@ export type ReauthenticateInput = {
   secondFactorMethod?: SecondFactorMethod;
 };
 
-/** Body de `POST /change-password` (mín. 12 caracteres). */
+/** Body de `POST /change-password` (8–128 caracteres, mayúscula y número). */
 export type ChangePasswordInput = {
   newPassword: string;
 };
@@ -89,7 +89,7 @@ export async function reauthenticate(
  * Cambia la contraseña del usuario autenticado.
  *
  * `POST /change-password`
- * Body: `{ newPassword }` (min 12)
+ * Body: `{ newPassword }` (8–128 caracteres, mayúscula y número)
  * Response: `{ ok: true }`
  *
  * Requiere reauth reciente. Otras sesiones se revocan en backend.

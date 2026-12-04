@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { passwordSchema } from "./passwordPolicy.js";
 import type { User } from "../users/users.types.js";
 
 export	type	PasswordCredential = {
@@ -63,14 +64,14 @@ export	const	registerDocs = {
 
 	description:
 		"Creates a user account and immediately issues a session cookie. " +
-		"Passwords must be 12–128 characters. " +
+		"Passwords must be 8–128 characters and include an uppercase letter and a number. " +
 		"If the account has 2FA enabled, the response will instead be `{ status: 'requires_2fa' }` " +
 		"and the client must complete the flow via `POST /api/v1/two-factor/login`.",
 
 	body: z.object({
 		username: z.string().min(3).max(32),
-		email: z.string().email().max(254).optional(),
-		password: z.string().min(12).max(128)
+		email: z.string().trim().email().max(254),
+		password: passwordSchema
 	}),
 
 	response: {
@@ -84,7 +85,7 @@ export	const	loginDocs = {
 
 	tags: ["Authentication"],
 
-	summary: "Log in with username and password",
+	summary: "Log in with email and password",
 
 	description:
 		"Verifies credentials. On success issues a session cookie. " +
@@ -92,10 +93,7 @@ export	const	loginDocs = {
 		"the token must be sent to `POST /api/v1/two-factor/login` along with a TOTP code or recovery code. " +
 		"Repeated failures are rate-limited per identity and per IP.",
 
-	body: z.object({
-		username: z.string().min(3).max(32),
-		password: z.string().min(1).max(128)
-	}),
+	body: z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(128) }).strict(),
 
 	response: {
 		200: loginResultSchema.describe("Authenticated, or a 2FA challenge if the account has 2FA."),
@@ -187,9 +185,10 @@ export	const	changePasswordDocs = {
 		"Requires the session to be recently reauthenticated. " +
 		"If the reauthentication window has expired, returns `403 REAUTHENTICATION_REQUIRED`, " +
 		"the client must call `/reauthenticate` and retry. " +
+		"Passwords must be 8–128 characters and include an uppercase letter and a number. " +
 		"On success, all other sessions for the user are revoked; the current session remains valid.",
 
-	body: z.object({ newPassword: z.string().min(12).max(128) }),
+	body: z.object({ newPassword: passwordSchema }),
 
 	response: {
 		200: okSchema.describe("Password changed; other sessions revoked."),

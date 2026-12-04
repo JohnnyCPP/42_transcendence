@@ -34,7 +34,7 @@ const listQuerySchema = paginationQuerySchema.extend({
 const userParamsSchema = z.object({ id: z.string().min(1) });
 const updateUserSchema = z.object({
   displayName: z.string().trim().min(1).max(100).nullable().optional(),
-  email: z.email().max(254).nullable().optional(),
+  email: z.email().max(254).optional(),
   role: z.enum(GLOBAL_ROLES).optional(),
   status: z.enum(['active', 'disabled']).optional()
 }).refine((value) => Object.keys(value).length > 0);
@@ -57,6 +57,24 @@ export async function registerUserRoutes(app: FastifyInstance, sessionsService: 
       security: []
     }
   }, async (request) => ({ user: await usersService.getPublicProfile(request.params.id) }));
+
+  typedApp.get('/api/v1/users/:id/friends', {
+    preHandler: requireAuth(sessionsService),
+    schema: {
+      tags: ['Users'],
+      summary: 'List an active user’s accepted friends',
+      description: 'Returns public friend details. Online status is visible only for the viewer and their accepted friends; otherwise it is null.',
+      params: userParamsSchema,
+      response: {
+        200: z.object({ friends: z.array(publicUserSchema.extend({
+          onlineStatus: z.enum(['online', 'offline']).nullable()
+        })) }),
+        401: userErrorSchema,
+        404: userErrorSchema
+      },
+      security: []
+    }
+  }, async (request) => ({ friends: await friends.listProfileFriends(request.params.id, request.currentUser!.id) }));
 
   typedApp.get('/api/v1/users/:id/presence', {
     preHandler: requireAuth(sessionsService),

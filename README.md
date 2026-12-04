@@ -182,7 +182,7 @@ The session API uses versioned routes. `GET /api/v1/two-factor/status` reports w
 
 When 2FA is enabled, `POST /api/v1/login` returns `requires_2fa` and a challenge instead of a session cookie. Complete it with `POST /api/v1/two-factor/login`, passing `challengeToken`, `code`, and `method` (`totp` or `recovery_code`). Expired or consumed challenges return 401. Successful challenges and recovery codes cannot be reused.
 
-Password login is limited to five failures per IP-and-username combination and 30 per IP in 15 minutes. Second-factor login is limited to five failures per challenge and 30 per IP in five minutes; setup confirmation allows five attempts per user in ten minutes. Registration and reauthentication are also limited. Limits are held in memory per backend process, reset on restart, and return `429` with a `Retry-After` header. A shared store is needed for consistent limits across multiple instances.
+Password login is limited to five failures per IP-and-identity combination and 30 per IP in 15 minutes. Second-factor login is limited to five failures per challenge and 30 per IP in five minutes; setup confirmation allows five attempts per user in ten minutes. Registration and reauthentication are also limited. Limits are held in memory per backend process, reset on restart, and return `429` with a `Retry-After` header. A shared store is needed for consistent limits across multiple instances.
 
 `GET /api/v1/two-factor/recovery-codes/remaining` returns the remaining count. To regenerate or disable 2FA, first reauthenticate at `POST /api/v1/reauthenticate` with the password, `secondFactorMethod` and `secondFactorCode`. Then use `POST /api/v1/two-factor/regenerate` or `DELETE /api/v1/two-factor`. Regeneration returns ten new codes and invalidates the old ones. Disabling invalidates recovery codes, revokes other sessions and keeps the current session active.
 
@@ -692,7 +692,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | ID | Feature | Description | Team | Module(s) |
 |---|---|---|---|---|
 | AUTH-1 | User registration | Create an account with username, email, and password. Password is hashed with scrypt and never stored in plaintext. | P, J, G | `UM-STD` |
-| AUTH-2 | Password login | Authenticate with username and password; on success a session cookie is issued. | P, J, G | `UM-STD` |
+| AUTH-2 | Password login | Authenticate with email and password; on success a session cookie is issued. | P, J, G | `UM-STD` |
 | AUTH-3 | Session management | Session cookie with server-side revocation, expiration, and `lastSeenAt` tracking; logout revokes the session. | P | `UM-STD` |
 | AUTH-4 | Rate-limited auth endpoints | Login, registration, reauthentication, and 2FA attempts are rate-limited per IP and per challenge with `429` and `Retry-After`. | P | `UM-STD`, `UM-2FA` |
 | AUTH-5 | Reauthentication | Sensitive actions (email change, password change, 2FA changes) require re-entering the password in the same session, with TTL. | P, G | `UM-STD`, `UM-2FA` |
@@ -820,10 +820,10 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 
 #### Self-service profile
 
-From **Mi perfil** (`/profile`), signed-in users can edit their display name, biography, and optional email.
+From **Mi perfil** (`/profile`), signed-in users can edit their display name, biography, and email.
 
 - `GET /api/v1/users/me` returns the current user's profile, including nullable `bio` and `avatarUrl`.
-- `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear an optional field. The response contains the updated profile.
+- `PATCH /api/v1/users/me` accepts `displayName` (1–100 characters), `bio` (up to 500 characters), and a valid `email`. Send `null` to clear the display name or bio; an email cannot be removed. The response contains the updated profile.
 - Sending `email` requires recent reauthentication via `POST /api/v1/reauthenticate` in the same session, including a second factor when enabled. Duplicate email addresses return `409 Conflict`.
 
 #### Public profile
@@ -847,6 +847,8 @@ All endpoints below require an authenticated session. Use `GET /api/v1/users/sea
 3. After acceptance, both users see the friendship and its `onlineStatus` in `GET /api/v1/friends`. Either user can remove it with `DELETE /api/v1/friends/:userId`.
 
 The sender can retrieve their pending outgoing requests with `GET /api/v1/friends/requests/outgoing`. The response contains `requests` with `id`, `createdAt` and `recipient` (the recipient's public summary: `id`, `username`, `displayName` and `avatarUrl`). Accepted or declined requests disappear from this list.
+
+Authenticated users can view an active user's accepted friends with `GET /api/v1/users/:id/friends`. It returns `{ friends: [{ id, username, displayName, avatarUrl, onlineStatus }] }`; pending requests are excluded. `onlineStatus` is `online` or `offline` only for the viewer and their accepted friends, and `null` for everyone else. Missing, disabled, or deleted profile users return `404`.
 
 After a new request is saved, the server sends `{"type":"friends:request","requestId":"...","senderId":"..."}` to the recipient's authenticated connections on `/ws`. The server routes it by the session user, so the client does not send a user ID or need `subscribe:friends` for this notification. Fetch `GET /api/v1/friends/requests` on connection, on this event and after accepting or declining a request to keep the incoming-request badge in sync. Events are not replayed after reconnecting.
 

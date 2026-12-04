@@ -10,9 +10,9 @@ interface EmailLoginFormProps {
   error?: string | null;
 }
 
-function ValidateLoginForm(username: string, password: string): string | null {
-  if (!username.trim()) {
-    return 'El nombre de usuario es obligatorio';
+function ValidateLoginForm(email: string, password: string): string | null {
+  if (!email.trim()) {
+    return 'El correo es obligatorio';
   }
 
   if (!password) {
@@ -22,7 +22,7 @@ function ValidateLoginForm(username: string, password: string): string | null {
 }
 
 /**
- * Formulario controlado de acceso por usuario y contraseña.
+ * Formulario controlado de acceso por correo y contraseña.
  *
  * La pantalla padre decide qué pasa cuando el usuario envía el formulario;
  * este componente solo gestiona inputs, validación básica y feedback visual.
@@ -32,7 +32,7 @@ export default function EmailLoginForm({
   isLoading = false,
   error,
 }: EmailLoginFormProps) {
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -42,19 +42,19 @@ export default function EmailLoginForm({
       e.preventDefault();
       setLocalError(null);
 
-      const validationError = ValidateLoginForm(username, password);
+      const validationError = ValidateLoginForm(email, password);
       if (validationError) {
         setLocalError(validationError);
         return;
       }
 
       try {
-        await onSubmit({ username: username.trim(), password });
+        await onSubmit({ email: email.trim(), password });
       } catch (err) {
         setLocalError(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
       }
     },
-    [username, password, onSubmit]
+    [email, password, onSubmit]
   );
 
   const displayError = error || localError;
@@ -66,15 +66,16 @@ export default function EmailLoginForm({
   return (
     <form onSubmit={handleSubmit} className="w-full space-y-4">
       <div className="space-y-2">
-        <label htmlFor="username" className={uiStyles.formLabel}>
-          Nombre de usuario
+        <label htmlFor="email" className={uiStyles.formLabel}>
+          Correo electrónico
         </label>
         <input
-          id="username"
-          type="text"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="usuario"
+          id="email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="tu@empresa.com"
+          autoComplete="username"
           disabled={isLoading}
           className={inputClassName}
         />

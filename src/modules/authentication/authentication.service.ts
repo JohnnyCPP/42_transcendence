@@ -1,4 +1,5 @@
 import { badRequest, unauthorized } from "../../shared/errors/httpErrors.js";
+import { passwordPolicyMessage, passwordSchema } from "./passwordPolicy.js";
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
 import { hashToken } from "../../shared/crypto/hashToken.js";
 import { InMemoryRateLimiter, getRateLimitKey } from "../../shared/http/rateLimit.js";
@@ -30,19 +31,19 @@ export	class	AuthenticationService
 	async	register(input: {
 
 		username: string;
-		email?: string | null;
+		email: string;
 		password: string;
 		ipAddress?: string | null;
 		userAgent?: string | null; }): Promise<LoginResult>
 	{
-		if (input.password.length < 12 || input.password.length > 128)
-			throw badRequest("Password must be between 12 and 128 characters");
+		if (!passwordSchema.safeParse(input.password).success)
+			throw badRequest(passwordPolicyMessage);
 		this.registrationLimiter.consume(getRateLimitKey("register-ip", input.ipAddress));
 		const	passwordHash = await this.passwordHasher.hash(input.password);
 		const	user = await this.registrationRepository.createUserWithCredential({
 
 			username: input.username,
-			email: input.email ?? null,
+			email: input.email,
 			passwordHash,
 			passwordUpdatedAt: new Date()
 		});
@@ -60,19 +61,18 @@ export	class	AuthenticationService
 		};
 	}
 
-	async	login(input: {
-
-		username: string;
+	async	login(input: { email: string;
 		password: string;
 		ipAddress?: string | null;
 		userAgent?: string | null; }): Promise<LoginResult>
 	{
-		const	identityKey = getRateLimitKey("login-identity", input.ipAddress, input.username.trim().toLowerCase());
+		const identity = input.email.trim().toLowerCase();
+		const	identityKey = getRateLimitKey("login-identity", input.ipAddress, identity);
 		const	ipKey = getRateLimitKey("login-ip", input.ipAddress);
 
 		this.passwordIdentityLimiter.assertAllowed(identityKey);
 		this.passwordIpLimiter.assertAllowed(ipKey);
-		const	user = await this.usersService.findByUsername(input.username);
+		const user = await this.usersService.findByEmail(identity);
 		if (!user || user.status !== "active")
 		{
 			this.passwordIdentityLimiter.recordFailure(identityKey);
@@ -230,8 +230,8 @@ export	class	AuthenticationService
 
 	async	changePassword(userId: string, newPassword: string): Promise<void>
 	{
-		if (newPassword.length < 12 || newPassword.length > 128)
-			throw badRequest("Password must be between 12 and 128 characters");
+		if (!passwordSchema.safeParse(newPassword).success)
+			throw badRequest(passwordPolicyMessage);
 		await this.authenticationRepository.updatePasswordCredential({
 
 			userId,

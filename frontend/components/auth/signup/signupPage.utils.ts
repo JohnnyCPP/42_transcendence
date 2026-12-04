@@ -1,4 +1,6 @@
 
+import { passwordPolicyError } from '@/lib/passwordPolicy';
+
 /**
  * Valida los datos mínimos del formulario de registro.
  *
@@ -6,10 +8,10 @@
  * - `string` con mensaje de error cuando alguna regla falla
  * - `null` cuando el formulario es válido
  */
-export function validateSignupForm(username: string, password: string, email: string | null): string | null {
+export function validateSignupForm(username: string, password: string, email: string): string | null {
     // Username y contraseña son obligatorios para continuar.
-    if (!username || !password.trim()) {
-      return 'Debes completar username y contraseña para continuar.';
+    if (!username || !password.trim() || !email) {
+      return 'Debes completar username, correo y contraseña para continuar.';
     }
 
     // Regla de longitud mínima del username.
@@ -17,13 +19,11 @@ export function validateSignupForm(username: string, password: string, email: st
       return 'El username debe tener al menos 3 caracteres.';
     }
 
-    // Regla de seguridad mínima en contraseña.
-    if (password.length < 12) {
-      return 'La contraseña debe tener al menos 12 caracteres.';
-    }
+    const passwordError = passwordPolicyError(password);
+    if (passwordError) return passwordError;
 
-    // Si se informa email, validamos formato básico.
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // Validamos el formato del correo obligatorio.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return 'El email no tiene un formato válido.';
     }
 

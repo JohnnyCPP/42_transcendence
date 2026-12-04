@@ -58,7 +58,7 @@ export default function SignupPage() {
     const cleanEmail = email.trim();
 
     // Validación de negocio desacoplada en utilidad pura.
-    const validationError = validateSignupForm(cleanUsername, password, cleanEmail || null);
+    const validationError = validateSignupForm(cleanUsername, password, cleanEmail);
     if (validationError) {
       setFormMessage(validationError);
       return;
@@ -66,7 +66,7 @@ export default function SignupPage() {
 
     try {
       // Registro real en backend (cookie de sesión manejada por `useAuth`).
-      await signup(cleanUsername, password, cleanEmail || undefined);
+      await signup(cleanUsername, password, cleanEmail);
       setFormMessage('Cuenta creada correctamente. Redirigiendo...');
       router.push('/dashboard');
     } catch {

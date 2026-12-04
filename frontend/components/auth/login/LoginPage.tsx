@@ -22,12 +22,12 @@ export default function LoginPage() {
   const [step, setStep] = useState<LoginStep>('credentials');
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
 
-  /** Envía username/password; puede pasar a paso 2FA o al dashboard. */
+  /** Envía correo y contraseña; puede pasar a paso 2FA o al dashboard. */
   const handleLogin = useCallback(
     async (credentials: LoginCredentials) => {
       try {
         clearError();
-        const result = await login(credentials.username, credentials.password);
+        const result = await login(credentials.email, credentials.password);
 
         if (result.status === 'requires_2fa') {
           setChallengeToken(result.challengeToken);

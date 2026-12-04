@@ -45,6 +45,10 @@ export function useProfileForm() {
     const name = displayName.trim() || null;
     const biography = bio.trim() || null;
     const address = email.trim().toLowerCase() || null;
+    if (profile.email && !address) {
+      setError('El correo electrónico es obligatorio.');
+      return;
+    }
     const changes = {
       ...(name !== profile.displayName ? { displayName: name } : {}),
       ...(biography !== profile.bio ? { bio: biography } : {}),

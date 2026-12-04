@@ -34,9 +34,9 @@ beforeAll(async () => {
   const roles = { admina: 'admin', adminb: 'admin', moderator: 'moderator', owner: 'user', orgadmin: 'user',
     boardadmin: 'user', member: 'user', observer: 'user', reader: 'user', outsider: 'user', target: 'user' };
   for (const [name, role] of Object.entries(roles)) {
-    const user = await prisma.user.create({ data: { id: `rbac-${name}`, username: `rbac_${name}`, role,
+    const user = await prisma.user.create({ data: { id: `rbac-${name}`, username: `rbac_${name}`, email: `rbac_${name}@example.com`, role,
       passwordCredential: { create: { passwordHash, passwordUpdatedAt: new Date() } } } });
-    const login = await call(null, 'POST', '/login', { username: user.username, password });
+    const login = await call(null, 'POST', '/login', { email: user.email, password });
     expect(login.status, `login ${name}`).toBe(200);
     expect(login.cookie, `session cookie for ${name}`).toBeTruthy();
     users[name] = { id: user.id, username: user.username, cookie: login.cookie };
