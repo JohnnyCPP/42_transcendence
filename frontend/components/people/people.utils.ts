@@ -31,14 +31,20 @@ export function mapApiUser(user: ApiPublicUser): PublicUser {
   };
 }
 
-/** Mapea un amigo del API al modelo UI, incluyendo `online`. */
+/**
+ * Mapea un amigo del API al modelo UI.
+ *
+ * `onlineStatus: null` (sin permiso) → no se pinta presencia (`online` omitted).
+ */
 export function mapApiFriend(user: ApiFriendUser): PublicUser {
   return {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl,
-    online: user.onlineStatus === 'online',
+    ...(user.onlineStatus == null
+      ? {}
+      : { online: user.onlineStatus === 'online' }),
   };
 }
 
