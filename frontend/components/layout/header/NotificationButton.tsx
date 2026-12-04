@@ -8,7 +8,7 @@ import type { AppNotification } from '@/components/notifications/notifications.t
 /**
  * Campana del header: badge de unread + bocadillo con recientes.
  *
- * Al abrir refresca lista/contador. Soft-delete fuera de v1.
+ * Al abrir refresca lista/contador (1ª página). Soft-delete en `/notifications`.
  */
 export function NotificationButton() {
   const [isOpen, setIsOpen] = useState(false);
@@ -23,7 +23,7 @@ export function NotificationButton() {
     refreshUnreadCount,
     markRead,
     markAllRead,
-  } = useNotifications({ autoLoad: false });
+  } = useNotifications({ autoLoad: false, pageSize: 8 });
 
   useEffect(() => {
     void refreshUnreadCount();

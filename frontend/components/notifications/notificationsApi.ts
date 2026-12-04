@@ -2,39 +2,46 @@
  * Cliente tipado de notificaciones (WEB-NOTIF).
  *
  * Rutas: ver contrato en `notifications.types.ts`.
- * Soft-delete fuera de v1 FE.
  */
 
 import { apiFetch } from '@/lib/apiClient';
 import type { ApiNotification, AppNotification } from './notifications.types';
 import { mapApiNotification } from './notifications.utils';
 
-type ListResponse =
-  | { notifications: ApiNotification[] }
-  | ApiNotification[];
+type ListResponse = {
+  items: ApiNotification[];
+  nextCursor: string | null;
+};
 
-type UnreadCountResponse =
-  | { count: number }
-  | { unreadCount: number }
-  | number;
+type UnreadCountResponse = {
+  count: number;
+};
 
-function normalizeList(data: ListResponse): ApiNotification[] {
-  return Array.isArray(data) ? data : data.notifications;
-}
+export type ListNotificationsOptions = {
+  cursor?: string | null;
+  limit?: number;
+};
 
-function normalizeUnreadCount(data: UnreadCountResponse): number {
-  if (typeof data === 'number') return data;
-  if ('count' in data && typeof data.count === 'number') return data.count;
-  if ('unreadCount' in data && typeof data.unreadCount === 'number') {
-    return data.unreadCount;
-  }
-  return 0;
-}
+export type ListNotificationsResult = {
+  items: AppNotification[];
+  nextCursor: string | null;
+};
 
-/** `GET /notifications` — lista del usuario de sesión. */
-export async function listNotifications(): Promise<AppNotification[]> {
-  const data = await apiFetch<ListResponse>('/notifications');
-  return normalizeList(data).map(mapApiNotification);
+/** `GET /notifications` — página del usuario de sesión (cursor-based). */
+export async function listNotifications(
+  options: ListNotificationsOptions = {}
+): Promise<ListNotificationsResult> {
+  const params = new URLSearchParams();
+  if (options.limit != null) params.set('limit', String(options.limit));
+  if (options.cursor) params.set('cursor', options.cursor);
+  const query = params.toString();
+  const data = await apiFetch<ListResponse>(
+    `/notifications${query ? `?${query}` : ''}`
+  );
+  return {
+    items: (data.items ?? []).map(mapApiNotification),
+    nextCursor: data.nextCursor ?? null,
+  };
 }
 
 /** `GET /notifications/unread-count` */
@@ -42,7 +49,7 @@ export async function getUnreadNotificationCount(): Promise<number> {
   const data = await apiFetch<UnreadCountResponse>(
     '/notifications/unread-count'
   );
-  return normalizeUnreadCount(data);
+  return typeof data.count === 'number' ? data.count : 0;
 }
 
 /** `POST /notifications/:id/read` */
@@ -53,4 +60,9 @@ export async function markNotificationRead(id: string): Promise<void> {
 /** `POST /notifications/read-all` */
 export async function markAllNotificationsRead(): Promise<void> {
   await apiFetch('/notifications/read-all', { method: 'POST' });
+}
+
+/** `DELETE /notifications/:id` — soft-delete. */
+export async function deleteNotification(id: string): Promise<void> {
+  await apiFetch(`/notifications/${id}`, { method: 'DELETE' });
 }
