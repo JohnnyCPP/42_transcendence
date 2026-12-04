@@ -320,9 +320,9 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 | Quitar miembro org | `DELETE` | `/organizations/:id/members/:userId` | `/api/v1/organizations/:id/members/:userId` |
 | Archivar org | `DELETE` | `/organizations/:id` | `/api/v1/organizations/:id` |
 | Listar usuarios (mod+) | `GET` | `/users` | `/api/v1/users` |
-| Reorder listas (sin UI) | `POST` | `/boards/:boardId/lists/reorder` | `/api/v1/boards/:boardId/lists/reorder` |
+| Reorder listas | `POST` | `/boards/:boardId/lists/reorder` | `/api/v1/boards/:boardId/lists/reorder` |
 
-**BE existe, FE parcial o sin UI:** comentarios de card, miembros de board, reorder de columnas; `GET …/recovery-codes/remaining` (solo usado al redirigir tras login, sin contador en settings).
+**BE existe, FE parcial:** `GET …/recovery-codes/remaining` (solo redirect post-login; sin contador en settings). Miembros de board: BE `PUT`/`DELETE`; FE sin UI (share = URL).
 
 **Fuera de la app de sesión (otros módulos):** `/api/v1/public/*`, `/api/v1/api-keys`.
 
@@ -434,8 +434,7 @@ No hay librerías extra de clases: solo el helper `cx`.
 - Assignees / checklist / labels: sin UI hasta que existan rutas BE.
 - **Priority**: **sí** persistida en BE; filtros de prioridad en header son locales.
 - **`commentsCount`**: campo UI opcional; **no** hay CRUD de comentarios en el FE (BE: `/cards/:id/comments`).
-- **Reorder de listas**: BE tiene `POST .../lists/reorder`; la UI aún no mueve columnas.
-- **Miembros de board**: BE `PUT`/`DELETE /boards/:id/members/:userId`; FE no cableado (share = URL).
+- Reorder de listas: cableado en Kanban (flechas ← →); solo REST + estado local.
 
 ---
 
@@ -465,12 +464,11 @@ No hay librerías extra de clases: solo el helper `cx`.
 ### Pendiente de cablear / decidir
 - Ajustar mapper de notificaciones al JSON final del BE + smoke test
 - Presencia WS de amigos (otro owner)
-- Reorder de listas (`POST …/lists/reorder`) + UI
-- Miembros de board
 - Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)
 - Tests de auth / utils kanban
 - Login por email (requiere cambio BE; hoy es username)
+- Miembros / roles de board (`PUT`/`DELETE` + eventual `GET`)
 
 ---
 
@@ -662,4 +660,4 @@ Si alguien propone instalarlas (u otro cambio de este sistema): se habla en equi
 
 ---
 
-*Última actualización: UI notificaciones (campana + `/notifications`) sin stub; people/friends + perfil público/outgoing cableados; docs alineadas al contrato WEB-NOTIF.*
+*Última actualización: reorder de listas en Kanban (sin roles de board); notificaciones UI; people/friends cableados.*

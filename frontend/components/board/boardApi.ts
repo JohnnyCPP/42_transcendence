@@ -118,36 +118,6 @@ export async function reorderLists(
 }
 
 /**
- * Asigna o actualiza el rol explícito de un miembro del board.
- *
- * `PUT /boards/:boardId/members/:userId` body `{ role }`.
- */
-export async function setBoardMemberRole(
-  boardId: string,
-  userId: string,
-  role: 'observer' | 'member' | 'admin'
-): Promise<void> {
-  await apiFetch(`/boards/${boardId}/members/${userId}`, {
-    method: 'PUT',
-    body: JSON.stringify({ role }),
-  });
-}
-
-/**
- * Quita el membership explícito del board (no saca de la org).
- *
- * `DELETE /boards/:boardId/members/:userId`
- */
-export async function removeBoardMember(
-  boardId: string,
-  userId: string
-): Promise<void> {
-  await apiFetch(`/boards/${boardId}/members/${userId}`, {
-    method: 'DELETE',
-  });
-}
-
-/**
  * Renombra una lista.
  *
  * `PATCH /lists/:listId` con `{ name }` → sobre `{ list }`.
