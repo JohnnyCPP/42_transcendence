@@ -632,8 +632,6 @@ The Module column maps each feature to the module it validates. Every module cla
   - `WEB-DESIGN`: Web: custom-made design system (Minor, bonus)
   - `WEB-TEST`: Web: testing infrastructure (Major, bonus)
 
-> **Note:** The following modules are not implemented yet: WEB-NOTIF
-
 ### Infrastructure and delivery
 
 | ID | Feature | Description | Team | Module(s) |
@@ -798,7 +796,15 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 
 ### Notifications
 
-> **Note:** This module is not implemented yet, and it should be documented or removed.
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| NOTIF-1 | Notification endpoints | Notifications can be managed through API endpoints. | J | `WEB-NOTIF` |
+| NOTIF-2 | Triggers for creation events | User-relevant creation events are notified, when: A card is assigned, a comment is created, a board member is added, an organization member is added. | J | `WEB-NOTIF` |
+| NOTIF-3 | Triggers for update events | User-relevant update events are notified, when: A card is moved between lists, a card due date is changed, an organization member's role is changed. | J | `WEB-NOTIF` |
+| NOTIF-4 | Triggers for delete events | User-relevant delete events are notified, when: A board member is removed, an organization member is removed, a card is deleted. | J | `WEB-NOTIF` |
+| NOTIF-5 | Testing coverage for notifications | All notification events are covered with tests: Card, comment, board, and organization events. | J | `WEB-NOTIF` |
+| NOTIF-6 | Frontend notification bell and unread count | A bell icon is displayed in the header showing the number of unread notifications. | G | `WEB-NOTIF` |
+| NOTIF-7 | Frontend notification list and read actions | User notifications are displayed in a list and can be marked as read. | G | `WEB-NOTIF` |
 
 ### Web Design
 
@@ -946,7 +952,7 @@ This table shows that every claimed module is backed by at least one feature abo
 | `WEB-RT` | 2 | RT-1 through RT-11; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
-| `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
+| `WEB-NOTIF` | 1 | NOTIF-1 through NOTIF-7 |
 | `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10, RT-11 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
