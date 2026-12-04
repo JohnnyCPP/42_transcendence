@@ -7,7 +7,7 @@ import type { TaskPriority } from '@/types/board';
  * - `GET/POST /boards/:boardId/lists`
  * - `PATCH /lists/:listId`
  * - `DELETE /lists/:listId` (archive)
- * - `POST /boards/:boardId/lists/reorder` (BE listo; FE sin UI)
+ * - `POST /boards/:boardId/lists/reorder`
  * - `GET/POST /lists/:listId/cards` (create acepta `priority`)
  * - `GET/PATCH /cards/:cardId` (patch acepta `priority`)
  * - `POST /cards/:cardId/move`

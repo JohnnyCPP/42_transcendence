@@ -97,11 +97,13 @@ export default function KanbanBoard({
     handleAddColumn,
     handleRenameColumn,
     handleDeleteColumn,
+    handleMoveColumn,
   } = useKanbanHandlers({
     boardId,
     columns,
     selectedColumnId,
     applyEvent,
+    setColumns,
     resync,
     onSelectedTaskChange: setSelectedTask,
     onSelectedColumnIdChange: setSelectedColumnId,
@@ -150,20 +152,28 @@ export default function KanbanBoard({
       )}
 
       {/* Una columna por cada estado visible después del filtrado. */}
-      {filteredColumns.map((column) => (
-        <KanbanColumn
-          canWrite={canWrite}
-          key={column.id}
-          column={column}
-          editorsByCard={editorsByCard}
-          onAddTask={handleAddTask}
-          onTaskClick={handleTaskClick}
-          onDuplicateTask={handleDuplicateTask}
-          onDeleteTask={handleDeleteTask}
-          onRenameColumn={handleRenameColumn}
-          onDeleteColumn={handleDeleteColumn}
-        />
-      ))}
+      {filteredColumns.map((column) => {
+        const orderIndex = columns.findIndex((item) => item.id === column.id);
+        return (
+          <KanbanColumn
+            canWrite={canWrite}
+            key={column.id}
+            column={column}
+            canMoveLeft={orderIndex > 0}
+            canMoveRight={orderIndex >= 0 && orderIndex < columns.length - 1}
+            editorsByCard={editorsByCard}
+            onAddTask={handleAddTask}
+            onTaskClick={handleTaskClick}
+            onDuplicateTask={handleDuplicateTask}
+            onDeleteTask={handleDeleteTask}
+            onRenameColumn={handleRenameColumn}
+            onDeleteColumn={handleDeleteColumn}
+            onMoveColumn={(columnId, direction) => {
+              void handleMoveColumn(columnId, direction);
+            }}
+          />
+        );
+      })}
 
       {/* Acción para crear una nueva lista/columna. */}
       {canWrite && <button

@@ -1,11 +1,36 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import type { BoardEvent } from '@/lib/useBoardSocket';
-import { createCard, createList, updateList, updateCard, moveCard, deleteCard, deleteList } from '../boardApi';
+import {
+  createCard,
+  createList,
+  updateList,
+  updateCard,
+  moveCard,
+  deleteCard,
+  deleteList,
+  reorderLists,
+} from '../boardApi';
 import { isConflictError } from '@/lib/apiClient';
 
+/** Reordena columnas en memoria según `listIds` (sin eventos WS). */
+function reorderColumnsByIds(
+  columns: BoardColumn[],
+  listIds: string[]
+): BoardColumn[] {
+  const byId = new Map(columns.map((column) => [column.id, column]));
+  const ordered: BoardColumn[] = [];
+  listIds.forEach((id, index) => {
+    const column = byId.get(id);
+    if (column) ordered.push({ ...column, position: index });
+  });
+  for (const column of columns) {
+    if (!listIds.includes(column.id)) ordered.push(column);
+  }
+  return ordered;
+}
 
 interface UseKanbanHandlersProps {
   /** Id del board (necesario para `POST /boards/:boardId/lists`). */
@@ -14,6 +39,8 @@ interface UseKanbanHandlersProps {
   selectedColumnId: string;
   /** Aplica un cambio confirmado por el API, igual que un evento WebSocket. */
   applyEvent: (event: BoardEvent) => void;
+  /** Actualiza columnas en local (p. ej. reorder sin tocar el contrato WS). */
+  setColumns: Dispatch<SetStateAction<BoardColumn[]>>;
   /** Recarga el tablero: tras un 409 lo que se ve está desactualizado. */
   resync: () => void;
   onSelectedTaskChange: (task: TaskItem | null) => void;
@@ -29,6 +56,7 @@ interface UseKanbanHandlersReturn {
   handleAddColumn: (title: string) => Promise<void>;
   handleRenameColumn: (columnId: string, title: string) => Promise<void>;
   handleDeleteColumn: (columnId: string) => Promise<void>;
+  handleMoveColumn: (columnId: string, direction: -1 | 1) => Promise<void>;
 }
 
 /**
@@ -42,6 +70,7 @@ interface UseKanbanHandlersReturn {
  * - `handleSaveTask` → `updateCard` (+ `moveCard` si cambia de lista)
  * - `handleDeleteTask` → `deleteCard` (archive en el BE)
  * - `handleDeleteColumn` → `deleteList` (archive en el BE)
+ * - `handleMoveColumn` → `reorderLists` (todas las listIds del board)
  *
  * Tiempo real (Story 9.2): cada respuesta REST se convierte en el mismo
  * evento que reciben los demás por WebSocket y se aplica con `applyEvent`
@@ -58,6 +87,7 @@ export function useKanbanHandlers({
   columns,
   selectedColumnId,
   applyEvent,
+  setColumns,
   resync,
   onSelectedTaskChange,
   onSelectedColumnIdChange,
@@ -219,6 +249,40 @@ export function useKanbanHandlers({
     [boardId, applyEvent]
   );
 
+  /**
+   * Mueve una columna una posición (izq/der) y persiste el orden completo.
+   *
+   * Solo REST + estado local (`setColumns`). No emite ni tipa eventos WS.
+   * `POST /boards/:boardId/lists/reorder` exige **todas** las listIds activas.
+   */
+  const handleMoveColumn = useCallback(
+    async (columnId: string, direction: -1 | 1): Promise<void> => {
+      const index = columns.findIndex((column) => column.id === columnId);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= columns.length) return;
+
+      const listIds = columns.map((column) => column.id);
+      const swap = listIds[index]!;
+      listIds[index] = listIds[target]!;
+      listIds[target] = swap;
+
+      setColumns((current) => reorderColumnsByIds(current, listIds));
+      try {
+        const lists = await reorderLists(boardId, listIds);
+        setColumns((current) =>
+          reorderColumnsByIds(
+            current,
+            lists.map((list) => list.id)
+          )
+        );
+      } catch (error) {
+        resync();
+        throw error;
+      }
+    },
+    [boardId, columns, setColumns, resync]
+  );
+
   return {
     handleAddTask,
     handleTaskClick,
@@ -228,5 +292,6 @@ export function useKanbanHandlers({
     handleAddColumn,
     handleRenameColumn,
     handleDeleteColumn,
+    handleMoveColumn,
   };
 }

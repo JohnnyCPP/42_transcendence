@@ -98,6 +98,26 @@ export async function createCard(
 }
 
 /**
+ * Reordena todas las listas activas del board.
+ *
+ * `POST /boards/:boardId/lists/reorder` con `{ listIds }` (todas, sin duplicar)
+ * → `{ lists }` en el nuevo orden.
+ */
+export async function reorderLists(
+  boardId: string,
+  listIds: string[]
+): Promise<ApiList[]> {
+  const data = await apiFetch<{ lists: ApiList[] }>(
+    `/boards/${boardId}/lists/reorder`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ listIds }),
+    }
+  );
+  return data.lists;
+}
+
+/**
  * Renombra una lista.
  *
  * `PATCH /lists/:listId` con `{ name }` → sobre `{ list }`.
