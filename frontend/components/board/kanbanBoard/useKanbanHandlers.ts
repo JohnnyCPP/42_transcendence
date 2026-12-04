@@ -12,7 +12,10 @@ import {
   deleteCard,
   deleteList,
   reorderLists,
+  addCardLabel,
+  removeCardLabel,
 } from '../boardApi';
+import type { ApiLabel } from '../boardApi.types';
 import { isConflictError } from '@/lib/apiClient';
 
 /** Reordena columnas en memoria según `listIds` (sin eventos WS). */
@@ -67,7 +70,7 @@ interface UseKanbanHandlersReturn {
  * - `handleAddTask` → `createCard` + `mapApiCardToTask`
  * - `handleDuplicateTask` → `createCard` (copia título/desc/dueDate; no hay endpoint duplicate)
  * - `handleRenameColumn` → `updateList`
- * - `handleSaveTask` → `updateCard` (+ `moveCard` si cambia de lista)
+ * - `handleSaveTask` → `updateCard` (+ `moveCard` si cambia de lista; assignees + labels REST)
  * - `handleDeleteTask` → `deleteCard` (archive en el BE)
  * - `handleDeleteColumn` → `deleteList` (archive en el BE)
  * - `handleMoveColumn` → `reorderLists` (todas las listIds del board)
@@ -159,7 +162,8 @@ export function useKanbanHandlers({
    *
    * Si hay cambio de lista: primero `moveCard` y luego `updateCard`.
    * Así el `card:updated` del WS ya lleva el listId nuevo y no pisa el move.
-   * Luego se aplica un único evento local con el estado final.
+   * Assignees van en el PATCH; labels se sincronizan por REST (attach/detach)
+   * y se reflejan en local con `setColumns` (sin eventos WS de labels).
    */
   const handleSaveTask = useCallback(
     async (
@@ -175,15 +179,61 @@ export function useKanbanHandlers({
           version = movedCard.version;
         }
         // Con la versión que dejó el move: si otro cambió la card entre medias, 409.
-        const card = await updateCard(updatedTask.id, updatedTask.title, updatedTask.description, updatedTask.dueDate, updatedTask.priority, version);
+        const card = await updateCard(
+          updatedTask.id,
+          updatedTask.title,
+          updatedTask.description,
+          updatedTask.dueDate,
+          updatedTask.priority,
+          version,
+          updatedTask.assigneeIds ?? []
+        );
 
-        if (newColumnId === selectedColumnId) applyEvent({ type: 'card:updated', boardId, card });
-        else applyEvent({ type: 'card:moved', boardId, card, fromListId: selectedColumnId });
+        const previous = columns
+          .flatMap((column) => column.tasks)
+          .find((task) => task.id === updatedTask.id);
+        const before = new Set(previous?.labelIds ?? []);
+        const after = updatedTask.labelIds ?? [];
+        const afterSet = new Set(after);
+
+        let labels: ApiLabel[] | undefined;
+        for (const labelId of after.filter((id) => !before.has(id))) {
+          labels = await addCardLabel(updatedTask.id, labelId);
+        }
+        for (const labelId of [...before].filter((id) => !afterSet.has(id))) {
+          labels = await removeCardLabel(updatedTask.id, labelId);
+        }
+
+        if (newColumnId === selectedColumnId) {
+          applyEvent({ type: 'card:updated', boardId, card });
+        } else {
+          applyEvent({
+            type: 'card:moved',
+            boardId,
+            card,
+            fromListId: selectedColumnId,
+          });
+        }
+
+        // Labels no van por WS en este ticket: se pisan en el estado local.
+        const nextLabelIds = labels?.map((label) => label.id) ?? updatedTask.labelIds;
+        if (nextLabelIds) {
+          setColumns((current) =>
+            current.map((column) => ({
+              ...column,
+              tasks: column.tasks.map((task) =>
+                task.id === updatedTask.id
+                  ? { ...task, labelIds: nextLabelIds }
+                  : task
+              ),
+            }))
+          );
+        }
       } catch (error) {
         reloadOnConflict(error);
       }
     },
-    [boardId, selectedColumnId, applyEvent, reloadOnConflict]
+    [boardId, columns, selectedColumnId, applyEvent, setColumns, reloadOnConflict]
   );
 
   /**

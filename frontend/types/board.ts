@@ -14,6 +14,14 @@ export interface TaskItem {
   dueDate?: string;
   /** Versión del servidor (Story 9.3): se manda al guardar para no pisar cambios ajenos. */
   version?: number;
+  /** Ids de usuarios asignados (CARD-4); cablear desde ApiCard.assigneeIds. */
+  assigneeIds?: string[];
+  /**
+   * Ids de labels de la card (CARD-4).
+   * Se cargan con `GET /cards/:cardId/labels` al montar el board; al guardar
+   * se sincronizan por attach/detach REST (sin eventos WS de labels).
+   */
+  labelIds?: string[];
 }
 
 // Agrupa las tareas que pertenecen a una lista/columna.

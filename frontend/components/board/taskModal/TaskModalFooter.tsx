@@ -4,6 +4,7 @@ import { ConfirmDialog } from '@/components/ui';
 interface TaskModalFooterProps {
   taskId: string;
   isSaving: boolean;
+  canWrite?: boolean;
   currentColumnId: string;
   onClose: () => void;
   onDelete: (taskId: string, columnId: string) => void;
@@ -12,6 +13,7 @@ interface TaskModalFooterProps {
 export default function TaskModalFooter({
   taskId,
   isSaving,
+  canWrite = true,
   currentColumnId,
   onClose,
   onDelete,
@@ -23,6 +25,20 @@ export default function TaskModalFooter({
     setIsDeleteDialogOpen(false);
     onClose();
   };
+
+  if (!canWrite) {
+    return (
+      <div className="flex items-center justify-end border-t border-surface-container-highest pt-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className="cursor-pointer rounded-md bg-primary px-5 py-2 text-[14px] font-semibold text-white shadow-xs transition-colors hover:bg-primary-container"
+        >
+          Cerrar
+        </button>
+      </div>
+    );
+  }
 
   return (
     <>

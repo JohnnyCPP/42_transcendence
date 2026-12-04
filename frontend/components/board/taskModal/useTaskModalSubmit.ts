@@ -11,6 +11,8 @@ interface TaskFormData {
   priority: TaskPriority;
   dueDate: string;
   columnId: string;
+  assigneeIds: string[];
+  labelIds: string[];
 }
 
 interface UseTaskModalSubmitReturn {
@@ -23,6 +25,9 @@ interface UseTaskModalSubmitReturn {
 
 /**
  * Validación y envío del formulario del modal de tarea.
+ *
+ * Construye el `TaskItem` con `buildUpdatedTask` (incluye `assigneeIds` /
+ * `labelIds`) y llama a `onSave`; ante 409 muestra el aviso de conflicto.
  */
 export function useTaskModalSubmit(
   task: TaskItem,
@@ -57,6 +62,8 @@ export function useTaskModalSubmit(
         description: formData.description,
         priority: formData.priority,
         dueDate: formData.dueDate,
+        assigneeIds: formData.assigneeIds,
+        labelIds: formData.labelIds,
       });
 
       setSaveError(null);

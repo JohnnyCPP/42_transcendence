@@ -1,6 +1,6 @@
 import { apiFetch } from '@/lib/apiClient';
 import type { BoardColumn, TaskPriority } from '@/types/board';
-import type { ApiCard, ApiList, ApiComment } from './boardApi.types';
+import type { ApiCard, ApiList, ApiComment, ApiLabel } from './boardApi.types';
 import { buildBoardColumns } from './mapBoardApi';
 import type { Board } from '../boards/board.types';
 
@@ -22,7 +22,8 @@ export async function getBoard(boardId: string): Promise<Board> {
  * El API no devuelve el tablero entero de una vez:
  * 1) `GET /boards/:boardId/lists` → `{ lists }`
  * 2) por cada list, `GET /lists/:listId/cards` → `{ cards }` (en paralelo)
- * 3) juntamos todas las cards y `buildBoardColumns` arma `BoardColumn[]`
+ * 3) por cada card, `GET /cards/:cardId/labels` → ids en `TaskItem.labelIds`
+ * 4) `buildBoardColumns` arma `BoardColumn[]`
  *
  * `apiFetch<{ lists: ApiList[] }>` tipa el “sobre” JSON del backend
  * (igual que `{ boards }` en `BoardsProvider`), para poder usar `.lists` / `.cards`.
@@ -50,8 +51,17 @@ export async function getBoardColumns(
   // 3) Aplana `[{ cards: [...] }, ...]` → un solo `ApiCard[]`.
   const cards = cardPages.flatMap((page) => page.cards);
 
-  // 4) API → modelo de UI del Kanban.
-  return buildBoardColumns(listData.lists, cards);
+  // 4) Labels por card (endpoint aparte; en paralelo).
+  const labelPages = await Promise.all(
+    cards.map(async (card) => {
+      const labels = await listCardLabels(card.id);
+      return [card.id, labels.map((label) => label.id)] as const;
+    })
+  );
+  const labelIdsByCard = Object.fromEntries(labelPages);
+
+  // 5) API → modelo de UI del Kanban.
+  return buildBoardColumns(listData.lists, cards, labelIdsByCard);
 }
 
 /**
@@ -139,6 +149,7 @@ export async function updateList(
  *
  * `PATCH /cards/:cardId` → sobre `{ card }`.
  * El schema del backend es partial; enviamos nullables explícitos.
+ * `assigneeIds` (CARD-4) reemplaza la lista de asignados si se pasa.
  */
 export async function updateCard(
   cardId: string,
@@ -146,7 +157,8 @@ export async function updateCard(
   description?: string | null,
   dueDate?: string | null,
   priority?: TaskPriority,
-  version?: number
+  version?: number,
+  assigneeIds?: string[]
 ): Promise<ApiCard> {
   const data = await apiFetch<{ card: ApiCard }>(`/cards/${cardId}`, {
     method: 'PATCH',
@@ -156,6 +168,7 @@ export async function updateCard(
       dueDate: dueDate ?? null,
       priority,
       version,
+      assigneeIds,
     }),
   });
   return data.card;
@@ -265,4 +278,109 @@ export async function deleteComment(
   await apiFetch<{ ok: true }>(`/cards/${cardId}/comments/${commentId}`, {
     method: 'DELETE',
   });
+}
+
+/**
+ * Lista las labels definidas en un board.
+ *
+ * `GET /boards/:boardId/labels` → `{ labels }`.
+ */
+export async function listBoardLabels(boardId: string): Promise<ApiLabel[]> {
+  const data = await apiFetch<{ labels: ApiLabel[] }>(
+    `/boards/${boardId}/labels`
+  );
+  return data.labels;
+}
+
+/**
+ * Crea una label en un board.
+ *
+ * `POST /boards/:boardId/labels` con `{ name, color }` → `{ label }`.
+ * `color` es hex `#rrggbb`.
+ */
+export async function createBoardLabel(
+  boardId: string,
+  name: string,
+  color: string
+): Promise<ApiLabel> {
+  const data = await apiFetch<{ label: ApiLabel }>(
+    `/boards/${boardId}/labels`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name, color }),
+    }
+  );
+  return data.label;
+}
+
+/**
+ * Actualiza nombre y/o color de una label del board.
+ *
+ * `PATCH /labels/:labelId` con `{ name?, color? }` → `{ label }`.
+ * Hay que mandar al menos un campo.
+ */
+export async function updateBoardLabel(
+  labelId: string,
+  input: { name?: string; color?: string }
+): Promise<ApiLabel> {
+  const data = await apiFetch<{ label: ApiLabel }>(`/labels/${labelId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.label;
+}
+
+/**
+ * Borra una label del board (y la quita de todas las cards en el servidor).
+ *
+ * `DELETE /labels/:labelId` → `{ ok: true }`.
+ */
+export async function deleteBoardLabel(labelId: string): Promise<void> {
+  await apiFetch<{ ok: true }>(`/labels/${labelId}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Lista las labels asociadas a una card.
+ *
+ * `GET /cards/:cardId/labels` → `{ labels }`.
+ */
+export async function listCardLabels(cardId: string): Promise<ApiLabel[]> {
+  const data = await apiFetch<{ labels: ApiLabel[] }>(
+    `/cards/${cardId}/labels`
+  );
+  return data.labels;
+}
+
+/**
+ * Asocia una label a una card.
+ *
+ * `PUT /cards/:cardId/labels/:labelId` → `{ labels }` (estado actual).
+ */
+export async function addCardLabel(
+  cardId: string,
+  labelId: string
+): Promise<ApiLabel[]> {
+  const data = await apiFetch<{ labels: ApiLabel[] }>(
+    `/cards/${cardId}/labels/${labelId}`,
+    { method: 'PUT' }
+  );
+  return data.labels;
+}
+
+/**
+ * Quita una label de una card.
+ *
+ * `DELETE /cards/:cardId/labels/:labelId` → `{ labels }` (estado actual).
+ */
+export async function removeCardLabel(
+  cardId: string,
+  labelId: string
+): Promise<ApiLabel[]> {
+  const data = await apiFetch<{ labels: ApiLabel[] }>(
+    `/cards/${cardId}/labels/${labelId}`,
+    { method: 'DELETE' }
+  );
+  return data.labels;
 }
