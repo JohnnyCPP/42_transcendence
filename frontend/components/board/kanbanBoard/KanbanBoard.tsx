@@ -62,6 +62,8 @@ export default function KanbanBoard({
   const [isAddColumnDialogOpen, setIsAddColumnDialogOpen] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [newColumnError, setNewColumnError] = useState<string | null>(null);
+  const [isReorderingLists, setIsReorderingLists] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
 
   // Estado central: columnas, tarea seleccionada y filtrado por texto.
   const {
@@ -233,8 +235,45 @@ export default function KanbanBoard({
     }
   };
 
+  const handleMoveColumnSafe = async (
+    columnId: string,
+    direction: -1 | 1
+  ) => {
+    if (isReorderingLists) return;
+    setIsReorderingLists(true);
+    setReorderError(null);
+    try {
+      await handleMoveColumn(columnId, direction);
+    } catch (err) {
+      setReorderError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo reordenar las columnas'
+      );
+    } finally {
+      setIsReorderingLists(false);
+    }
+  };
+
   return (
-    <div className="kanban-board flex-1">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {reorderError && (
+        <div
+          role="alert"
+          className="mx-6 mt-3 shrink-0 rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error"
+        >
+          {reorderError}
+          <button
+            type="button"
+            className="ml-2 font-semibold underline"
+            onClick={() => setReorderError(null)}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      <div className="kanban-board flex-1">
       {!hasVisibleTasks && hasSearchQuery && (
         <EmptyState
           icon="search_off"
@@ -255,6 +294,7 @@ export default function KanbanBoard({
             column={column}
             canMoveLeft={orderIndex > 0}
             canMoveRight={orderIndex >= 0 && orderIndex < columns.length - 1}
+            movesDisabled={isReorderingLists}
             editorsByCard={editorsByCard}
             assigneesById={assigneesById}
             labelsById={labelsById}
@@ -265,7 +305,7 @@ export default function KanbanBoard({
             onRenameColumn={handleRenameColumn}
             onDeleteColumn={handleDeleteColumn}
             onMoveColumn={(columnId, direction) => {
-              void handleMoveColumn(columnId, direction);
+              void handleMoveColumnSafe(columnId, direction);
             }}
           />
         );
@@ -279,6 +319,7 @@ export default function KanbanBoard({
         <Icon name="add" size="lg" />
         Añadir otra columna
       </button>}
+      </div>
 
       {/* Modal de detalle y edición de tarea. */}
       {selectedTask && (
