@@ -21,6 +21,8 @@ export interface BoardColumn {
   id: string;
   title: string;
   tasks: TaskItem[];
+  /** Posición en el board (`ApiList.position`); sirve para reorder + WS. */
+  position?: number;
   /** Versión de la lista en el servidor (Story 9.3). */
   version?: number;
 }

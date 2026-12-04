@@ -12,12 +12,15 @@ import { useColumnState } from './useColumnState';
 interface KanbanColumnProps {
   canWrite?: boolean;
   column: BoardColumn;
+  canMoveLeft?: boolean;
+  canMoveRight?: boolean;
   onAddTask: (columnId: string, title: string, priority: TaskPriority) => void;
   onTaskClick: (task: TaskItem, columnId: string) => void;
   onDuplicateTask: (taskId: string, columnId: string) => void;
   onDeleteTask: (taskId: string, columnId: string) => void;
   onRenameColumn: (columnId: string, title: string) => void;
   onDeleteColumn: (columnId: string) => void;
+  onMoveColumn?: (columnId: string, direction: -1 | 1) => void;
 }
 
 /**
@@ -27,12 +30,15 @@ interface KanbanColumnProps {
 export default function KanbanColumn({
   canWrite = true,
   column,
+  canMoveLeft = false,
+  canMoveRight = false,
   onAddTask,
   onTaskClick,
   onDuplicateTask,
   onDeleteTask,
   onRenameColumn,
   onDeleteColumn,
+  onMoveColumn,
 }: KanbanColumnProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
@@ -108,6 +114,10 @@ export default function KanbanColumn({
           canWrite={canWrite}
           title={column.title}
           taskCount={column.tasks.length}
+          canMoveLeft={canMoveLeft}
+          canMoveRight={canMoveRight}
+          onMoveLeft={() => onMoveColumn?.(column.id, -1)}
+          onMoveRight={() => onMoveColumn?.(column.id, 1)}
           onRename={handleOpenRenameDialog}
           onDelete={() => setIsDeleteDialogOpen(true)}
         />

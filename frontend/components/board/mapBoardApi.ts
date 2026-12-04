@@ -32,6 +32,7 @@ export function mapApiListToColumn(
     id: apiList.id,
     title: apiList.name,
     tasks,
+    position: apiList.position,
     version: apiList.version,
   };
 }
