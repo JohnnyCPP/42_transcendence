@@ -1,16 +1,20 @@
 import { badRequest, forbidden, notFound } from "../../shared/errors/httpErrors.js";
 import { BOARD_ROLE, BOARD_ROLES, ORG_ROLE } from "../authorization/roles.js";
 import { defaultPagination } from "../../shared/pagination.js";
+import { NOTIFICATION_TYPES } from '../notifications/notifications.types.js';
 import type { Board, BoardMember, CreateBoardInput, UpdateBoardInput } from "./boards.types.js";
 import type { BoardRole } from "../authorization/roles.js";
 import type { BoardsRepository } from "./boards.repository.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
 import type { OrganizationsService } from "../organizations/organizations.service.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
 
 export	class	BoardsService
 {
 	constructor(private readonly boardsRepository: BoardsRepository,
-				private readonly organizationsService: OrganizationsService) {}
+				private readonly organizationsService: OrganizationsService,
+			    private readonly notificationsService: NotificationsService) 
+	{}
 
 	async	createBoard(input: CreateBoardInput): Promise<Board>
 	{
@@ -80,7 +84,6 @@ export	class	BoardsService
 	}
 
 	async	setBoardMemberRole(input: {
-
 		boardId: string;
 		actorUserId: string;
 		userId: string;
@@ -88,20 +91,56 @@ export	class	BoardsService
 	}): Promise<BoardMember>
 	{
 		let	board;
+		let	existing;
+		let	membership;
 
 		if (!BOARD_ROLES.includes(input.role))
 			throw badRequest("Invalid board role", "INVALID_ROLE");
 		board = await this.getByBoardIdAndUserId(input.boardId, input.actorUserId, "admin");
 		await this.organizationsService.getOrganizationForUser(board.organizationId, input.userId);
-		return this.boardsRepository.upsertMember(input);
+		existing = await this.boardsRepository.findMember(board.id, input.userId);
+		membership = await this.boardsRepository.upsertMember(input);
+		if (!existing)
+		{
+			void this.notificationsService.notify({
+				userId: input.userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.BOARD_MEMBER_ADDED,
+				entityType: "board",
+				entityId: board.id,
+				payload: {
+					boardId: board.id,
+					boardName: board.name,
+					organizationId: board.organizationId,
+					role: input.role,
+				},
+			});
+		}
+		return membership;
 	}
 
-	async removeBoardMember(boardId: string, actorUserId: string, userId: string): Promise<void>
+	async	removeBoardMember(boardId: string, actorUserId: string, userId: string): Promise<void>
 	{
-		await this.getByBoardIdAndUserId(boardId, actorUserId, "admin");
-		if (!(await this.boardsRepository.findMember(boardId, userId)))
+		let	board;
+		let	target;
+
+		board = await this.getByBoardIdAndUserId(boardId, actorUserId, "admin");
+		target = await this.boardsRepository.findMember(boardId, userId);
+		if (!target)
 			throw notFound("Board member not found", "BOARD_MEMBER_NOT_FOUND");
 		await this.boardsRepository.removeMember(boardId, userId);
+		void this.notificationsService.notify({
+			userId,
+			actorId: actorUserId,
+			type: NOTIFICATION_TYPES.BOARD_MEMBER_REMOVED,
+			entityType: "board",
+			entityId: board.id,
+			payload: {
+				boardId: board.id,
+				boardName: board.name,
+				organizationId: board.organizationId,
+			},
+		});
 	}
 
 	private	async	resolveBoardRole(board: Board, userId: string): Promise<BoardRole>

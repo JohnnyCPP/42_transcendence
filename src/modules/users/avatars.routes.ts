@@ -1,3 +1,8 @@
+import {
+	deleteAvatarDocs,
+	replaceAvatarDocs,
+	getAvatarDocs
+} from "./avatars.types.js";
 import multipart from '@fastify/multipart';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
@@ -80,7 +85,15 @@ export async function registerAvatarRoutes(
     }
   }
 
-  app.post('/api/v1/users/me/avatar', { onRequest: auth }, async (request, reply) => {
+  app.post('/api/v1/users/me/avatar', { onRequest: auth,
+			schema: {
+					tags: replaceAvatarDocs.tags,
+					summary: replaceAvatarDocs.summary,
+					description: replaceAvatarDocs.description,
+					response: replaceAvatarDocs.response,
+					security: []
+			}
+  }, async (request, reply) => {
     const { id, avatarUrl: previousUrl } = request.currentUser!;
     const { bytes, extension } = await readAvatar(request);
     const filename = randomUUID() + extension;
@@ -97,7 +110,15 @@ export async function registerAvatarRoutes(
     return reply.code(201).send({ avatarUrl });
   });
 
-  app.delete('/api/v1/users/me/avatar', { preHandler: auth }, async (request, reply) => {
+  app.delete('/api/v1/users/me/avatar', { preHandler: auth,
+			schema: {
+					tags: deleteAvatarDocs.tags,
+					summary: deleteAvatarDocs.summary,
+					description: deleteAvatarDocs.description,
+					response: deleteAvatarDocs.response,
+					security: []
+			}
+  }, async (request, reply) => {
     const { id, avatarUrl } = request.currentUser!;
     if (avatarUrl !== null) {
       await usersService.replaceAvatar(id, avatarUrl, null);
@@ -106,7 +127,16 @@ export async function registerAvatarRoutes(
     return reply.code(204).send();
   });
 
-  app.get<{ Params: { filename: string } }>(avatarUrlPrefix + ':filename', async (request, reply) => {
+  app.get<{ Params: { filename: string } }>(avatarUrlPrefix + ':filename', {
+			schema: {
+					tags: getAvatarDocs.tags,
+					summary: getAvatarDocs.summary,
+					description: getAvatarDocs.description,
+					querystring: getAvatarDocs.querystring,
+					response: getAvatarDocs.response,
+					security: []
+			}
+  }, async (request, reply) => {
     const { filename } = request.params;
     if (!storedFilename.test(filename)) throw notFound('Avatar not found', 'AVATAR_NOT_FOUND');
     const type = contentTypes[extname(filename) as keyof typeof contentTypes];

@@ -4,16 +4,19 @@ import {
   canManageOrganization,
   type OrganizationsRepository
 } from './organizations.repository.js';
+import { NOTIFICATION_TYPES } from '../notifications/notifications.types.js';
 import type { CreateOrganizationInput, Organization, OrganizationWithRole, UpdateOrganizationInput } from './organizations.types.js';
 import type { OrganizationMember, OrganizationRole } from './organizations.types.js';
 import { defaultPagination, type Page, type PaginationInput } from '../../shared/pagination.js';
 import type { UsersService } from '../users/users.service.js';
+import type { NotificationsService } from "../notifications/notifications.service.js";
 
 export class OrganizationsService 
 {
   constructor(
     private readonly organizationsRepository: OrganizationsRepository,
-    private readonly usersService: UsersService
+    private readonly usersService: UsersService,
+	private readonly notificationsService: NotificationsService
   ) {}
 
   createOrganization(input: CreateOrganizationInput): Promise<OrganizationWithRole> 
@@ -49,40 +52,89 @@ export class OrganizationsService
     return this.organizationsRepository.update(input);
   }
 
-  async setOrganizationMemberRole(input: {
-    organizationId: string;
-    actorUserId: string;
-    userId: string;
-    role: Exclude<OrganizationRole, 'owner'>;
-  }): Promise<OrganizationMember>
-  {
-    if (!([ORG_ROLE.MEMBER, ORG_ROLE.ADMIN] as string[]).includes(input.role))
-      throw badRequest('Invalid organization role', 'INVALID_ROLE');
-    const actor = await this.getOrganizationForUser(input.organizationId, input.actorUserId);
-    if (!canManageOrganization(actor.role))
-      throw forbidden('Organization admin role required', 'ORGANIZATION_ADMIN_REQUIRED');
-    const current = await this.organizationsRepository.findMember(input.organizationId, input.userId);
-    if (current?.role === ORG_ROLE.OWNER)
-      throw forbidden('The organization owner role cannot be changed', 'ORGANIZATION_OWNER_IMMUTABLE');
-    if (actor.role !== ORG_ROLE.OWNER && (input.role === ORG_ROLE.ADMIN || (current && current.role !== input.role)))
-      throw forbidden('Only an organization owner can manage admins', 'ORGANIZATION_OWNER_REQUIRED');
-    const target = await this.usersService.findById(input.userId);
-    if (!target || target.status !== 'active')
-      throw notFound('User not found', 'USER_NOT_FOUND');
-    return this.organizationsRepository.upsertMember(input);
-  }
+	async	setOrganizationMemberRole(input: {
+		organizationId: string;
+		actorUserId: string;
+		userId: string;
+		role: Exclude<OrganizationRole, "owner">;
+	}): Promise<OrganizationMember>
+	{
+		let	actor;
+		let	current;
+		let	target;
+		let	membership;
 
-  async addOrganizationMember(input: { organizationId: string; actorUserId: string; username: string; role: 'member' | 'admin' }): Promise<OrganizationMember>
-  {
-    const actor = await this.getOrganizationForUser(input.organizationId, input.actorUserId);
-    if (!canManageOrganization(actor.role))
-      throw forbidden('Organization admin role required', 'ORGANIZATION_ADMIN_REQUIRED');
-    if (input.role === ORG_ROLE.ADMIN && actor.role !== ORG_ROLE.OWNER)
-      throw forbidden('Only an organization owner can manage admins', 'ORGANIZATION_OWNER_REQUIRED');
-    const target = await this.usersService.findByUsername(input.username);
-    if (!target || target.status !== 'active') throw notFound('User not found', 'USER_NOT_FOUND');
-    return this.organizationsRepository.createMember({ organizationId: input.organizationId, userId: target.id, role: input.role });
-  }
+		if (!([ORG_ROLE.MEMBER, ORG_ROLE.ADMIN] as string[]).includes(input.role))
+			throw badRequest("Invalid organization role", "INVALID_ROLE");
+		actor = await this.getOrganizationForUser(input.organizationId, input.actorUserId);
+		if (!canManageOrganization(actor.role))
+			throw forbidden("Organization admin role required", "ORGANIZATION_ADMIN_REQUIRED");
+		current = await this.organizationsRepository.findMember(input.organizationId, input.userId);
+		if (current?.role === ORG_ROLE.OWNER)
+			throw forbidden("The organization owner role cannot be changed", "ORGANIZATION_OWNER_IMMUTABLE");
+		if (actor.role !== ORG_ROLE.OWNER && (input.role === ORG_ROLE.ADMIN || (current && current.role !== input.role)))
+			throw forbidden("Only an organization owner can manage admins", "ORGANIZATION_OWNER_REQUIRED");
+		target = await this.usersService.findById(input.userId);
+		if (!target || target.status !== "active")
+			throw notFound("User not found", "USER_NOT_FOUND");
+		membership = await this.organizationsRepository.upsertMember(input);
+		if (current?.role !== input.role)
+		{
+			void this.notificationsService.notify({
+				userId: input.userId,
+				actorId: input.actorUserId,
+				type: NOTIFICATION_TYPES.ORG_ROLE_CHANGED,
+				entityType: "organization",
+				entityId: input.organizationId,
+				payload: {
+					organizationId: input.organizationId,
+					organizationName: actor.name,
+					previousRole: current?.role ?? null,
+					role: input.role,
+				},
+			});
+		}
+		return membership;
+	}
+
+	async	addOrganizationMember(input: {
+		organizationId: string;
+		actorUserId: string;
+		username: string;
+		role: "member" | "admin";
+	}): Promise<OrganizationMember>
+	{
+		let	actor;
+		let	target;
+		let	membership;
+
+		actor = await this.getOrganizationForUser(input.organizationId, input.actorUserId);
+		if (!canManageOrganization(actor.role))
+			throw forbidden("Organization admin role required", "ORGANIZATION_ADMIN_REQUIRED");
+		if (input.role === ORG_ROLE.ADMIN && actor.role !== ORG_ROLE.OWNER)
+			throw forbidden("Only an organization owner can manage admins", "ORGANIZATION_OWNER_REQUIRED");
+		target = await this.usersService.findByUsername(input.username);
+		if (!target || target.status !== "active")
+			throw notFound("User not found", "USER_NOT_FOUND");
+		membership = await this.organizationsRepository.createMember({
+			organizationId: input.organizationId,
+			userId: target.id,
+			role: input.role,
+		});
+		void this.notificationsService.notify({
+			userId: target.id,
+			actorId: input.actorUserId,
+			type: NOTIFICATION_TYPES.ORG_MEMBER_ADDED,
+			entityType: "organization",
+			entityId: input.organizationId,
+			payload: {
+				organizationId: input.organizationId,
+				organizationName: actor.name,
+				role: input.role,
+			},
+		});
+		return membership;
+	}
 
   async archiveOrganization(organizationId: string, actorUserId: string): Promise<void> {
     const organization = await this.getOrganizationForUser(organizationId, actorUserId);
@@ -100,15 +152,33 @@ export class OrganizationsService
     }));
   }
 
-  async removeOrganizationMember(organizationId: string, actorUserId: string, userId: string): Promise<void> {
-    const actor = await this.getOrganizationForUser(organizationId, actorUserId);
-    if (!canManageOrganization(actor.role)) throw forbidden('Organization admin role required', 'INSUFFICIENT_ORG_ROLE');
-    const target = await this.organizationsRepository.findMember(organizationId, userId);
-    if (!target) throw notFound('Organization member not found', 'ORGANIZATION_MEMBER_NOT_FOUND');
-    if (target.role === ORG_ROLE.OWNER)
-      throw forbidden('Organization owners cannot be removed', 'ORGANIZATION_OWNER_IMMUTABLE');
-    if (target.role === ORG_ROLE.ADMIN && actor.role !== ORG_ROLE.OWNER)
-      throw forbidden('Only the owner can remove an admin', 'ORGANIZATION_OWNER_REQUIRED');
-    await this.organizationsRepository.removeMember(organizationId, userId);
-  }
+	async	removeOrganizationMember(organizationId: string, actorUserId: string, userId: string): Promise<void>
+	{
+		let	actor;
+		let	target;
+
+		actor = await this.getOrganizationForUser(organizationId, actorUserId);
+		if (!canManageOrganization(actor.role))
+			throw forbidden("Organization admin role required", "INSUFFICIENT_ORG_ROLE");
+		target = await this.organizationsRepository.findMember(organizationId, userId);
+		if (!target)
+			throw notFound("Organization member not found", "ORGANIZATION_MEMBER_NOT_FOUND");
+		if (target.role === ORG_ROLE.OWNER)
+			throw forbidden("Organization owners cannot be removed", "ORGANIZATION_OWNER_IMMUTABLE");
+		if (target.role === ORG_ROLE.ADMIN && actor.role !== ORG_ROLE.OWNER)
+			throw forbidden("Only the owner can remove an admin", "ORGANIZATION_OWNER_REQUIRED");
+		void this.notificationsService.notify({
+			userId,
+			actorId: actorUserId,
+			type: NOTIFICATION_TYPES.ORG_MEMBER_REMOVED,
+			entityType: "organization",
+			entityId: organizationId,
+			payload: {
+				organizationId,
+				organizationName: actor.name,
+				previousRole: target.role,
+			},
+		});
+		await this.organizationsRepository.removeMember(organizationId, userId);
+	}
 }

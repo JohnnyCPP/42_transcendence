@@ -76,6 +76,56 @@ export class PresenceService {
     this.subscribers.clear();
   }
 
+	/**
+	 * Sends a JSON-serializable message to every open socket of `userId`.
+	 *
+	 * "user:{userId} room" semantics: the recipients are exactly the sockets whose
+	 * user.id is userId. Reuses the existing clients registry — PresenceService is
+	 * the single owner of the userId → sockets map.
+	 *
+	 * - No-op if the user has no connected sockets (the notification is still
+	 *   persisted; it will be visible on next GET /notifications).
+	 * - Per-socket try/catch: one broken socket does not prevent delivery to the
+	 *   user's other tabs.
+	 * - Never throws.
+	 */
+	sendToUser(userId: string, message: object): void
+	{
+		let	sockets;
+		let	json;
+		let	socket;
+
+		sockets = this.clients.get(userId);
+		if (!sockets)
+			return;
+		try
+		{
+			json = JSON.stringify(message);
+		}
+		catch (error)
+		{
+			this.logError(error);
+			return;
+		}
+		for (socket of sockets)
+		{
+			if (socket.readyState !== socket.OPEN)
+				continue;
+			try
+			{
+				socket.send(json, (error) =>
+				{
+					if (error)
+						this.logError(error);
+				});
+			}
+			catch (error)
+			{
+				this.logError(error);
+			}
+		}
+	}
+
   private async broadcast(userId: string): Promise<void> {
     const friendships = await this.friends.listForUser(userId, 'accepted');
     for (const friendship of friendships) {
@@ -88,3 +138,23 @@ export class PresenceService {
     }
   }
 }
+
+/**
+ * Concrete no-op PresenceService for environments without WebSockets
+ * (tests, or a future server without a WS layer). Matches the shape of
+ * noopBoardEvents / noopNotifications in src/ws/.
+ */
+export	const	noopPresenceService: PresenceService = {
+	// Methods used by FriendsService
+	isOnline: () => false,
+	notifyFriendRequest: () => {},
+	// Method used by WebSocketNotificationDispatcher
+	sendToUser: () => {},
+	// Other public methods used elsewhere; keep as no-ops so the object is
+	// structurally a PresenceService but nothing happens.
+	subscribe: () => {},
+	connect: () => {},
+	disconnect: () => {},
+	closeSession: () => {},
+	shutdown: () => {},
+} as unknown as PresenceService;

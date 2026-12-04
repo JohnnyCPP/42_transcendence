@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import { ConfirmDialog, TextInputDialog } from '@/components/ui';
 import TaskCard from '@/components/board/taskCard';
+import type { CardEditor } from '@/lib/useBoardSocket';
 import ColumnHeader from './ColumnHeader';
 import AddTaskForm from './AddTaskForm';
 import AddTaskButton from './AddTaskButton';
@@ -14,6 +15,8 @@ interface KanbanColumnProps {
   column: BoardColumn;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
+  /** Quién más está editando cada tarjeta, por id (Story 9.4). */
+  editorsByCard?: Record<string, CardEditor[]>;
   onAddTask: (columnId: string, title: string, priority: TaskPriority) => void;
   onTaskClick: (task: TaskItem, columnId: string) => void;
   onDuplicateTask: (taskId: string, columnId: string) => void;
@@ -32,6 +35,7 @@ export default function KanbanColumn({
   column,
   canMoveLeft = false,
   canMoveRight = false,
+  editorsByCard,
   onAddTask,
   onTaskClick,
   onDuplicateTask,
@@ -127,6 +131,7 @@ export default function KanbanColumn({
             <TaskCard
               key={task.id}
               task={task}
+              editors={editorsByCard?.[task.id]}
               onClick={canWrite ? () => onTaskClick(task, column.id) : undefined}
               onDuplicate={canWrite ? () => onDuplicateTask(task.id, column.id) : undefined}
               onDelete={canWrite ? () => onDeleteTask(task.id, column.id) : undefined}

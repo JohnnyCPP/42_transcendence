@@ -4,7 +4,8 @@
  * GET /ws solo acepta conexiones con una cookie de sesión válida: las
  * demás se cierran con el código 4401. Una vez dentro, el cliente puede
  * suscribirse a los tableros de los que es miembro y recibe la presencia
- * de quién más los está viendo. Las conexiones se mantienen con ping/pong
+ * de quién más los está viendo y de quién está editando cada tarjeta.
+ * Las conexiones se mantienen con ping/pong
  * y, al apagar el servidor, se cierran limpiamente con el código 1001.
  */
 import { randomUUID } from "node:crypto";
@@ -72,7 +73,16 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		presence.connect(client);
 		client.on("pong", () => { client.lastPongAt = Date.now(); });
 		client.on("close", () => { boardRooms.remove(client); presence.disconnect(client); });
-		client.on("message", (raw) => { void handleMessage(client, raw.toString()); });
+		// Los mensajes de un socket se atienden de uno en uno y en orden: si no, un
+		// stop podría adelantar al start que aún comprueba permisos y dejaría la
+		// tarjeta marcada como "en edición" para siempre.
+		let	queue = Promise.resolve();
+
+		client.on("message", (raw) => {
+			queue = queue
+				.then(() => handleMessage(client, raw.toString()))
+				.catch((error) => fastifyInstance.log.error(error, "Failed to handle WebSocket message"));
+		});
 		client.send(JSON.stringify({ type: "ready", user: toPublicProfile(client.user), socketId: client.socketId }));
 	});
 
@@ -102,6 +112,10 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		}
 		if (parsed.data.type === "unsubscribe:board")
 			return boardRooms.leave(parsed.data.boardId, client);
+		if (parsed.data.type === "card:editing:stop")
+			return boardRooms.stopEditing(parsed.data.boardId, parsed.data.cardId, client);
+		if (parsed.data.type === "card:editing:start")
+			return startEditing(client, parsed.data.boardId, parsed.data.cardId);
 		try
 		{
 			await services.boardsService.getByBoardIdAndUserId(parsed.data.boardId, client.user.id, "read");
@@ -112,6 +126,25 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		}
 		if (client.readyState === client.OPEN)
 			boardRooms.join(parsed.data.boardId, client);
+	}
+
+	// Story 9.4: solo quien puede editar la tarjeta, y solo si es de ese tablero.
+	async	function	startEditing(client: AuthenticatedSocket, boardId: string, cardId: string): Promise<void>
+	{
+		let	cardBoardId;
+
+		try
+		{
+			cardBoardId = await services.cardsService.getBoardIdOfCard(cardId, client.user.id, "write");
+		}
+		catch
+		{
+			cardBoardId = null;
+		}
+		if (cardBoardId !== boardId)
+			return sendError(client, "CARD_EDIT_FORBIDDEN", "You cannot edit this card on this board", boardId);
+		if (client.readyState === client.OPEN && !boardRooms.startEditing(boardId, cardId, client))
+			sendError(client, "BOARD_NOT_SUBSCRIBED", "Subscribe to the board first", boardId);
 	}
 }
 

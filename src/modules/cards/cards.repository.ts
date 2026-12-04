@@ -19,6 +19,12 @@ export	interface	CardsRepository
 	move(input: MoveCardInput, expectedListId: string): Promise<Card>;
 
 	archive(cardId: string, expectedListId: string): Promise<Card>;
+
+	replaceAssignees(cardId: string, assigneeIds: string[]): Promise<void>;
+
+	listAssigneeIds(cardId: string): Promise<string[]>;
+
+	assertAssigneesHaveBoardAccess(cardId: string, userIds: string[]): Promise<void>;
 }
 
 // Optimistic locking (Story 9.3): without a version the write is not checked.
@@ -31,6 +37,7 @@ export	function	assertCardVersion(current: number, expected: number | undefined)
 export	class	InMemoryCardsRepository	implements	CardsRepository
 {
 	private	readonly	cards = new Map<string, Card>();
+	private	readonly	cardAssignees = new Map<string, Set<string>>();
 
 	async	create(input: CreateCardInput): Promise<Card>
 	{
@@ -51,6 +58,7 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 			position: cards.length ? Math.max(...cards.map((item) => item.position)) + 1000 : 1000,
 			dueDate: input.dueDate ?? null,
 			version: 0,
+			assigneeIds: [],
 
 			createdAt: now,
 			updatedAt: now,
@@ -82,19 +90,32 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 
 	async	update(input: UpdateCardInput, expectedListId: string): Promise<Card>
 	{
-		let	card;
+		let	card: Card | undefined;
+		let	updated: Card;
 
 		card = this.cards.get(input.cardId);
 		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
 		assertCardVersion(card.version, input.version);
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
-		card.version += 1;
-		card.title = input.title?.trim() ?? card.title;
-		card.priority = input.priority ?? card.priority;
-		card.description = input.description === undefined ? card.description : input.description?.trim() || null;
-		card.dueDate = input.dueDate === undefined ? card.dueDate : input.dueDate;
-		card.updatedAt = new Date();
-		return card;
+		if (input.assigneeIds !== undefined)
+		{
+			await this.replaceAssignees(input.cardId, input.assigneeIds);
+			card.assigneeIds = await this.listAssigneeIds(input.cardId);
+		}
+		updated = {
+			...card,
+			version: card.version + 1,
+			title: input.title?.trim() ?? card.title,
+			priority: input.priority ?? card.priority,
+			description: input.description === undefined ? card.description : input.description?.trim() || null,
+			dueDate: input.dueDate === undefined ? card.dueDate : input.dueDate,
+			updatedAt: new Date(),
+			assigneeIds: input.assigneeIds !== undefined
+			? [...input.assigneeIds].sort()
+			: [...(this.cardAssignees.get(input.cardId) ?? [])].sort(),
+		};
+		this.cards.set(input.cardId, updated);
+		return { ...updated };
 	}
 
 	async	move(input: MoveCardInput, expectedListId: string): Promise<Card>
@@ -107,11 +128,16 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		assertCardVersion(card.version, input.version);
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
 		targetCards = this.getActiveCards(input.targetListId).filter((item) => item.id !== card.id);
-		card.version += 1;
-		card.listId = input.targetListId;
-		card.position = targetCards.length ? Math.max(...targetCards.map((item) => item.position)) + 1000 : 1000;
-		card.updatedAt = new Date();
-		return card;
+		const updated: Card = {
+			...card,
+			version: card.version + 1,
+			listId: input.targetListId,
+			position: targetCards.length ? Math.max(...targetCards.map((item) => item.position)) + 1000 : 1000,
+			updatedAt: new Date(),
+			assigneeIds: [...(this.cardAssignees.get(input.cardId) ?? [])].sort(),
+		};
+		this.cards.set(input.cardId, updated);
+		return { ...updated };
 	}
 
 	async	archive(cardId: string, expectedListId: string): Promise<Card>
@@ -121,10 +147,37 @@ export	class	InMemoryCardsRepository	implements	CardsRepository
 		card = this.cards.get(cardId);
 		if (!card || card.archivedAt) throw notFound("Card not found", "CARD_NOT_FOUND");
 		if (card.listId !== expectedListId) throw conflict("Card was moved. Reload and try again.", "CARD_MOVED");
-		card.archivedAt = new Date();
-		card.version += 1;
-		card.updatedAt = new Date();
-		return card;
+		const updated: Card = {
+		...card,
+		archivedAt: new Date(),
+		version: card.version + 1,
+		updatedAt: new Date(),
+		assigneeIds: [...(this.cardAssignees.get(cardId) ?? [])].sort(),
+		};
+		this.cards.set(cardId, updated);
+		return { ...updated };
+	}
+
+	async	replaceAssignees(cardId: string, assigneeIds: string[]): Promise<void>
+	{
+		this.cardAssignees.set(cardId, new Set(assigneeIds));
+		const card = this.cards.get(cardId);
+		if (card) card.assigneeIds = [...assigneeIds].sort();
+	}
+
+	async	listAssigneeIds(cardId: string): Promise<string[]>
+	{
+		const set = this.cardAssignees.get(cardId);
+		return set ? [...set].sort() : [];
+	}
+
+	async assertAssigneesHaveBoardAccess(cardId: string, userIds: string[]): Promise<void>
+	{
+		// In-memory stub: skip validation. Tests that exercise this should use
+		// the Prisma repo, or explicitly seed the board/org membership tables.
+		// for the repository contract, skipping is fine.
+		void cardId;
+		void userIds;
 	}
 
 	private	getActiveCards(listId: string): Card[]

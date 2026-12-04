@@ -1,9 +1,16 @@
 import { createRandomToken } from "../../shared/crypto/createRandomToken.js";
 import { PrismaClient, type Prisma } from "@prisma/client";
-import { conflict, notFound } from "../../shared/errors/httpErrors.js";
+import { badRequest, conflict, notFound } from "../../shared/errors/httpErrors.js";
 import type { Card, CreateCardInput, MoveCardInput, UpdateCardInput } from "./cards.types.js";
 import { assertCardVersion, type CardsRepository } from "./cards.repository.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
+
+const	cardInclude = {
+	assignees: {
+		select: { userId: true }
+	}
+} as const;
+
 
 	/**
 	* "select pg_advisory_xact_lock(
@@ -67,7 +74,8 @@ import type { Page, PaginationInput } from "../../shared/pagination.js";
 	*/
 export	class	PrismaCardsRepository	implements	CardsRepository
 {
-	constructor(private readonly prisma: PrismaClient) {}
+	constructor(private readonly prisma: PrismaClient) 
+	{}
 
 	async	create(input: CreateCardInput): Promise<Card>
 	{
@@ -101,7 +109,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 					description: input.description?.trim() || null,
 					position: (last?.position ?? 0) + 1000,
 					dueDate: input.dueDate ?? null
-				}
+				},
+				include: cardInclude
 			});
 			return mapCard(row);
 		}));
@@ -122,7 +131,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 				where,
 				orderBy: { position: "asc" },
 				take: pagination.limit,
-				skip: pagination.offset
+				skip: pagination.offset,
+				include: cardInclude
 			}),
 			this.prisma.card.count({ where })
 		]);
@@ -140,7 +150,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 				listId,
 				archivedAt: null
 			},
-			orderBy: { position: "asc" }
+			orderBy: { position: "asc" },
+			include: cardInclude
 		});
 		return rows.map(mapCard);
 	}
@@ -153,7 +164,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 			where: {
 				id: cardId,
 				archivedAt: null
-			}
+			},
+			include: cardInclude
 		});
 		return row ? mapCard(row) : null;
 	}
@@ -161,19 +173,31 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 	async	update(input: UpdateCardInput, expectedListId: string): Promise<Card>
 	{
 		return this.prisma.$transaction(async (tx) => {
-		await lockActiveCard(tx, input.cardId, expectedListId, input.version);
-		const row = await tx.card.update({
-
-			where: { id: input.cardId },
-			data: {
-				version: { increment: 1 },
-				title: input.title?.trim(),
-				priority: input.priority,
-				description: input.description === undefined ? undefined : input.description?.trim() || null,
-				dueDate: input.dueDate === undefined ? undefined : input.dueDate
+			await lockActiveCard(tx, input.cardId, expectedListId, input.version);
+			if (input.assigneeIds !== undefined)
+			{
+				await tx.cardAssignee.deleteMany({ where: { cardId: input.cardId } });
+				if (input.assigneeIds.length > 0)
+				{
+					await tx.cardAssignee.createMany({
+						data: input.assigneeIds.map((userId) => ({ cardId: input.cardId, userId })),
+						skipDuplicates: true
+					});
+				}
 			}
-		});
-		return mapCard(row);
+			const row = await tx.card.update({
+
+				where: { id: input.cardId },
+				data: {
+					version: { increment: 1 },
+					title: input.title?.trim(),
+					priority: input.priority,
+					description: input.description === undefined ? undefined : input.description?.trim() || null,
+					dueDate: input.dueDate === undefined ? undefined : input.dueDate
+				},
+				include: cardInclude
+			});
+			return mapCard(row);
 		});
 	}
 
@@ -207,7 +231,8 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 					listId: input.targetListId,
 					position: (last?.position ?? 0) + 1000,
 					version: { increment: 1 }
-				}
+				},
+				include: cardInclude
 			});
 			return mapCard(row);
 		}));
@@ -216,13 +241,88 @@ export	class	PrismaCardsRepository	implements	CardsRepository
 	async	archive(cardId: string, expectedListId: string): Promise<Card>
 	{
 		return this.prisma.$transaction(async (tx) => {
-		await lockActiveCard(tx, cardId, expectedListId);
-		const row = await tx.card.update({
+			await lockActiveCard(tx, cardId, expectedListId);
+			const row = await tx.card.update({
+				where: { id: cardId },
+				data: { archivedAt: new Date(), version: { increment: 1 } },
+				include: cardInclude
+			});
+			return mapCard(row);
+		});
+	}
+
+	async	replaceAssignees(cardId: string, assigneeIds: string[]): Promise<void>
+	{
+		await this.prisma.$transaction(async (tx) => {
+
+			await tx.cardAssignee.deleteMany({ where: { cardId } });
+			if (assigneeIds.length > 0)
+			{
+				await tx.cardAssignee.createMany({
+					data: assigneeIds.map((userId) => ({ cardId, userId })),
+					skipDuplicates: true
+				});
+			}
+		});
+	}
+
+	async	listAssigneeIds(cardId: string): Promise<string[]>
+	{
+		let	rows;
+
+		rows = await this.prisma.cardAssignee.findMany({
+			where: { cardId },
+			select: { userId: true },
+			orderBy: { userId: "asc" }
+		});
+		return rows.map((r) => r.userId);
+	}
+
+	async	assertAssigneesHaveBoardAccess(cardId: string, userIds: string[]): Promise<void>
+	{
+		let	card;
+		let	boardId;
+		let	organizationId;
+		let	valid;
+		let	validSet;
+		let	invalid;
+
+		if (userIds.length === 0)
+			return;
+		card = await this.prisma.card.findUnique({
 			where: { id: cardId },
-			data: { archivedAt: new Date(), version: { increment: 1 } }
+			select: {
+				list: {
+					select: {
+						boardId: true,
+						board: { select: { organizationId: true } }
+					}
+				}
+			}
 		});
-		return mapCard(row);
+		if (!card)
+			throw notFound("Card not found", "CARD_NOT_FOUND");
+		boardId = card.list.boardId;
+		organizationId = card.list.board.organizationId;
+		valid = await this.prisma.user.findMany({
+			where: {
+				id: { in: userIds },
+				OR: [
+					{ boardMemberships: { some: { boardId } } },
+					{ memberships: { some: { organizationId } } }
+				]
+			},
+			select: { id: true }
 		});
+		validSet = new Set(valid.map((u) => u.id));
+		invalid = userIds.filter((id) => !validSet.has(id));
+		if (invalid.length > 0)
+		{
+			throw badRequest(
+				`Some users cannot be assigned to this card: ${invalid.join(", ")}`,
+				"ASSIGNEE_NOT_IN_BOARD"
+			);
+		}
 	}
 }
 
@@ -264,9 +364,10 @@ function	mapCard(row: {
 
 	createdAt: Date;
 	updatedAt: Date;
-	archivedAt: Date | null; }): Card
+	archivedAt: Date | null;
+	assignees: { userId: string }[]; }): Card
 {
-	return row;
+	return { ...row, assigneeIds: row.assignees.map((a) => a.userId) };
 }
 
 async	function	retryPositions<T>(operation: () => Promise<T>): Promise<T>

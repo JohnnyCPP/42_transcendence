@@ -74,7 +74,8 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 		const	boards = [...this.boards.values()]
 						.filter((board) => board.organizationId === organizationId && !board.archivedAt)
 						.sort((left, right) =>
-							right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id));
+							right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id))
+						.map((board) => ({ ...board }));
 
 		return paginateArray(boards, pagination);
 	}
@@ -87,7 +88,8 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 		ids = new Set(organizationIds);
 		boards = [...this.boards.values()]
 			.filter((b) => ids.has(b.organizationId) && !b.archivedAt)
-			.sort((l, r) => r.createdAt.getTime() - l.createdAt.getTime() || r.id.localeCompare(l.id));
+			.sort((l, r) => r.createdAt.getTime() - l.createdAt.getTime() || r.id.localeCompare(l.id))
+			.map((board) => ({ ...board }));
 		return paginateArray(boards, pagination);
 	}
 
@@ -97,12 +99,13 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 
 		if (!board || board.archivedAt)
 			return null;
-		return board;
+		return { ...board };
 	}
 
 	async	findMember(boardId: string, userId: string): Promise<BoardMember | null>
 	{
-		return this.members.get(memberKey(boardId, userId)) ?? null;
+		const	member = this.members.get(memberKey(boardId, userId)) ?? null;
+		return member ? { ...member } : null;
 	}
 
 	async	upsertMember(input: SetBoardMemberInput): Promise<BoardMember>
@@ -112,7 +115,7 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 		const	member: BoardMember = { ...input, joinedAt: current?.joinedAt ?? new Date() };
 
 		this.members.set(key, member);
-		return member;
+		return { ...member };
 	}
 
 	async	update(input: UpdateBoardInput): Promise<Board>
@@ -121,10 +124,14 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 
 		if (!board || board.archivedAt)
 			throw new Error("Board not found");
-		board.name = input.name?.trim() ?? board.name;
-		board.description = input.description === undefined ? board.description : input.description?.trim() || null;
-		board.updatedAt = new Date();
-		return board;
+		const updated: Board = {
+			...board,
+			name: input.name?.trim() ?? board.name,
+			description: input.description === undefined ? board.description : input.description?.trim() || null,
+			updatedAt: new Date(),
+		};
+		this.boards.set(input.boardId, updated);
+		return { ...updated };
 	}
 
 	async	archive(boardId: string): Promise<Board>
@@ -134,9 +141,9 @@ export	class	InMemoryBoardsRepository	implements	BoardsRepository
 		board = this.boards.get(boardId);
 		if (!board)
 			throw new Error("Board not found");
-		if (!board.archivedAt)
-			board.archivedAt = new Date();
-		return board;
+		const updated: Board = { ...board, archivedAt: board.archivedAt ?? new Date() };
+		this.boards.set(boardId, updated);
+		return { ...updated };
 	}
 }
 

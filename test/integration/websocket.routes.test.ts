@@ -37,6 +37,13 @@ async	function	connect(app: App, cookie?: string)
 			if (index !== -1)
 				return Promise.resolve(inbox.splice(index, 1)[0]);
 			return new Promise((resolve) => waiters.push({ match, resolve }));
+		},
+		// Como next, pero sin esperar: lo que ya ha llegado o undefined.
+		take(match: (m: any) => boolean): any
+		{
+			const	index = inbox.findIndex(match);
+
+			return index === -1 ? undefined : inbox.splice(index, 1)[0];
 		}
 	};
 }
@@ -402,6 +409,178 @@ describe("websocket", () => {
 		reconnected.ws.terminate();
 		for (const watcher of watchers)
 			watcher.ws.terminate();
+	});
+
+	// Story 9.4: "X está editando esta tarjeta".
+
+	async	function	joinBoard(cookie: string, board = boardId)
+	{
+		const	client = await connect(app, cookie);
+
+		await client.next((m) => m.type === "ready");
+		client.ws.send(JSON.stringify({ type: "subscribe:board", boardId: board }));
+		const	list = await client.next((m) => m.type === "presence:list");
+		return Object.assign(client, { list });
+	}
+
+	// Una tarjeta nueva en una lista nueva del tablero indicado.
+	async	function	newCard(board = boardId)
+	{
+		const	listId = (await api("POST", `/boards/${board}/lists`, { name: "Editing" })).json().list.id;
+
+		return (await api("POST", `/lists/${listId}/cards`, { title: "Edit me" })).json().card.id as string;
+	}
+
+	const	editing = (type: "start" | "stop", cardId: string, board = boardId) =>
+		JSON.stringify({ type: `card:editing:${type}`, boardId: board, cardId });
+	// Lo que haya llegado en `ms` milisegundos que cumpla `match`, o "nothing".
+	const	within = async (client: Awaited<ReturnType<typeof connect>>, match: (m: any) => boolean, ms = 150) => {
+		await new Promise((resolve) => setTimeout(resolve, ms));
+		return client.take(match) ?? "nothing";
+	};
+	const	isEditing = (m: any) => m.type.startsWith("card:editing:");
+
+	it("broadcasts card:editing:started once per user and card, and stopped when the modal closes", async () => {
+		const	cardId = await newCard();
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+
+		editor.ws.send(editing("start", cardId));
+		expect(await watcher.next(isEditing)).toEqual({ type: "card:editing:started", boardId, cardId, userId: memberId, username: "ws-member", displayName: "ws-member", avatarUrl: null });
+		// Repetir el start (un doble clic, un reenvío) no manda otro aviso.
+		editor.ws.send(editing("start", cardId));
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		// El propio editor no recibe su indicador.
+		expect(await within(editor, isEditing)).toBe("nothing");
+		// Quien entra después lo ve en presence:list.
+		const	late = await joinBoard(ownerCookie);
+		expect(late.list.editing).toEqual([{ cardId, userId: memberId, username: "ws-member", displayName: "ws-member", avatarUrl: null }]);
+		expect(editor.list.editing).toEqual([]);
+		editor.ws.send(editing("stop", cardId));
+		for (const client of [watcher, late])
+			expect(await client.next(isEditing)).toEqual({ type: "card:editing:stopped", boardId, cardId, userId: memberId });
+		expect(await within(editor, isEditing)).toBe("nothing");
+		// Un stop repetido tampoco manda nada.
+		editor.ws.send(editing("stop", cardId));
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		for (const client of [watcher, editor, late])
+			client.ws.terminate();
+	});
+
+	it("keeps the indicator while another tab of the same user has the card open", async () => {
+		const	cardId = await newCard();
+		const	watcher = await joinBoard(ownerCookie);
+		const	tabA = await joinBoard(memberCookie);
+		const	tabB = await joinBoard(memberCookie);
+
+		tabA.ws.send(editing("start", cardId));
+		tabB.ws.send(editing("start", cardId));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:started", cardId, userId: memberId });
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		// Otra pestaña del mismo usuario no se ve a sí misma editando.
+		const	tabC = await joinBoard(memberCookie);
+		expect(tabC.list.editing).toEqual([]);
+		tabC.ws.terminate();
+		tabA.ws.send(editing("stop", cardId));
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		tabB.ws.send(editing("stop", cardId));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:stopped", cardId, userId: memberId });
+		for (const client of [watcher, tabA, tabB])
+			client.ws.terminate();
+	});
+
+	it("stops the previous card when the same socket opens another one", async () => {
+		const	[first, second] = [await newCard(), await newCard()];
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+
+		editor.ws.send(editing("start", first));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:started", cardId: first });
+		editor.ws.send(editing("start", second));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:stopped", cardId: first });
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:started", cardId: second });
+		watcher.ws.terminate();
+		editor.ws.terminate();
+	});
+
+	it("clears the indicator when the editor disconnects or leaves the board, before presence:left", async () => {
+		const	cardId = await newCard();
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+
+		editor.ws.send(editing("start", cardId));
+		await watcher.next(isEditing);
+		editor.ws.terminate();
+		expect(await watcher.next((m) => isEditing(m) || m.type === "presence:left")).toEqual({ type: "card:editing:stopped", boardId, cardId, userId: memberId });
+		expect(await watcher.next((m) => m.type === "presence:left")).toMatchObject({ userId: memberId });
+
+		// unsubscribe:board también lo limpia, y quien se suscribe luego no ve nada.
+		const	again = await joinBoard(memberCookie);
+		await watcher.next((m) => m.type === "presence:joined");
+		again.ws.send(editing("start", cardId));
+		await watcher.next(isEditing);
+		again.ws.send(JSON.stringify({ type: "unsubscribe:board", boardId }));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:stopped", cardId });
+		expect((await joinBoard(ownerCookie)).list.editing).toEqual([]);
+		watcher.ws.terminate();
+		again.ws.terminate();
+	});
+
+	it("clears the indicator when the card is deleted", async () => {
+		const	cardId = await newCard();
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+
+		editor.ws.send(editing("start", cardId));
+		await watcher.next(isEditing);
+		await api("DELETE", `/cards/${cardId}`);
+		expect(await watcher.next(isEditing)).toEqual({ type: "card:editing:stopped", boardId, cardId, userId: memberId });
+		// El stop del modal que se cierra después ya no manda nada.
+		editor.ws.send(editing("stop", cardId));
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		watcher.ws.terminate();
+		editor.ws.terminate();
+	});
+
+	it("rejects editing a card without access, from another board or without subscribing", async () => {
+		const	cardId = await newCard();
+		const	otherBoard = (await api("POST", `/organizations/${orgId}/boards`, { name: "Editing elsewhere" })).json().board.id;
+		const	foreignCard = await newCard(otherBoard);
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+		const	stranger = await connect(app, strangerCookie);
+		const	unsubscribed = await connect(app, memberCookie);
+
+		await stranger.next((m) => m.type === "ready");
+		await unsubscribed.next((m) => m.type === "ready");
+		stranger.ws.send(editing("start", cardId));
+		expect(await stranger.next((m) => m.type === "error")).toMatchObject({ code: "CARD_EDIT_FORBIDDEN", boardId });
+		// Una tarjeta de otro tablero no se puede anunciar en este.
+		editor.ws.send(editing("start", foreignCard));
+		expect(await editor.next((m) => m.type === "error")).toMatchObject({ code: "CARD_EDIT_FORBIDDEN", boardId });
+		editor.ws.send(editing("start", "missing-card"));
+		expect(await editor.next((m) => m.type === "error")).toMatchObject({ code: "CARD_EDIT_FORBIDDEN" });
+		unsubscribed.ws.send(editing("start", cardId));
+		expect(await unsubscribed.next((m) => m.type === "error")).toMatchObject({ code: "BOARD_NOT_SUBSCRIBED", boardId });
+		expect(await within(watcher, isEditing)).toBe("nothing");
+		for (const client of [watcher, editor, stranger, unsubscribed])
+			client.ws.terminate();
+	});
+
+	it("handles a stop sent right after a start in order", async () => {
+		const	cardId = await newCard();
+		const	watcher = await joinBoard(ownerCookie);
+		const	editor = await joinBoard(memberCookie);
+
+		// El start espera a la base de datos; el stop no. Sin procesar en orden, el
+		// stop llegaría antes y la tarjeta se quedaría marcada.
+		editor.ws.send(editing("start", cardId));
+		editor.ws.send(editing("stop", cardId));
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:started" });
+		expect(await watcher.next(isEditing)).toMatchObject({ type: "card:editing:stopped" });
+		expect((await joinBoard(ownerCookie)).list.editing).toEqual([]);
+		watcher.ws.terminate();
+		editor.ws.terminate();
 	});
 });
 

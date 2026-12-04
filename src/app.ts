@@ -57,8 +57,11 @@ export async function buildApp()
 	const boardRooms = new BoardRooms();
 	const presence = new PresenceService(repositories.friendsRepository, repositories.usersRepository,
 		(error) => fastifyInstance.log.error(error, 'Presence update failed'));
-	const services = createServices(repositories, boardRooms, presence);
-	registerTestDecorators(fastifyInstance, services, repositories, boardRooms);
+	const services = createServices(repositories, boardRooms, presence, 
+				(error, context) => fastifyInstance.log.error(
+											{ err: error, context }, 
+											"notification delivery failed"));
+	registerTestDecorators(fastifyInstance, services, repositories, boardRooms, presence);
 	registerErrorHandlers(fastifyInstance);
 	registerOriginSocket(fastifyInstance);
 	registerHealthCheck(fastifyInstance, prismaClient);

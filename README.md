@@ -45,7 +45,10 @@
 │   │   ├── boards
 │   │   ├── cards
 │   │   ├── comments
+│   │   ├── friends
+│   │   ├── labels
 │   │   ├── lists
+│   │   ├── notifications
 │   │   ├── organizations
 │   │   ├── publicApi
 │   │   ├── sessions
@@ -229,10 +232,14 @@ Messages are JSON objects with a `type` field. Client messages are validated wit
 | --- | --- | --- |
 | client → server | `{"type":"subscribe:board","boardId"}` | When opening a board |
 | client → server | `{"type":"unsubscribe:board","boardId"}` | Optional; closing the socket also leaves every board |
-| server → subscriber | `{"type":"presence:list","boardId","users":[...]}` | Confirms the subscription and lists who is already viewing the board, including the subscriber |
+| client → server | `{"type":"card:editing:start","boardId","cardId"}` | The user opens the task modal of a card (Story 9.4) |
+| client → server | `{"type":"card:editing:stop","boardId","cardId"}` | The user closes the task modal |
+| server → subscriber | `{"type":"presence:list","boardId","users":[...],"editing":[...]}` | Confirms the subscription and lists who is already viewing the board, including the subscriber, and who is editing which card (without the subscriber's own cards) |
 | server → room | `{"type":"presence:joined","boardId","user"}` | Another user starts viewing the board |
 | server → room | `{"type":"presence:left","boardId","userId"}` | A user stops viewing the board or disconnects |
-| server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE` or `BOARD_FORBIDDEN` |
+| server → room | `{"type":"card:editing:started","boardId","cardId","userId","username","displayName","avatarUrl"}` | Another user opens a card; sent once per user and card |
+| server → room | `{"type":"card:editing:stopped","boardId","cardId","userId"}` | That user closes the card in their last tab, leaves the board, disconnects, or the card is deleted |
+| server → sender | `{"type":"error","code","message","boardId?"}` | `INVALID_JSON`, `INVALID_MESSAGE`, `BOARD_FORBIDDEN`, `CARD_EDIT_FORBIDDEN` or `BOARD_NOT_SUBSCRIBED` |
 
 Before joining the room of a board, the server checks access with the same rule as `GET /api/v1/boards/:boardId` (observers included). Rooms live in memory in `src/ws/boardRooms.ts`, which is enough with a single backend container. A user with several tabs open on the same board counts once: `presence:joined` is sent with their first socket and `presence:left` when their last one leaves. Users are always sent as their public profile (`id`, `username`, `displayName`, `avatarUrl`); in presence messages they also carry `joinedAt`, the time their first tab joined the board. Access is checked when subscribing: a user removed from the organization keeps the subscription until their socket closes, and the next subscription (for example after a reconnection) is rejected. In that case the board page hides the presence list.
 
@@ -284,6 +291,19 @@ No unique-constraint error (`P2002`) reaches the user in any of these cases: pos
 - Archiving a card or a list does not take a version, so archiving wins over an edit that is in progress; that edit then gets `404`.
 - Renaming a list sends the version the page shows when the rename is confirmed, so it only protects against changes that have not reached the page yet. The rename dialog does not show errors; after a 409 the board is refetched and keeps the other rename.
 - Moves always append the card to the bottom of the target list, also when the target is the same list: there is no drag-and-drop reordering of cards yet.
+
+#### Editing indicators (Story 9.4)
+
+When a user opens the task modal of a card, the board page sends `card:editing:start`, and `card:editing:stop` when the modal closes. The server checks that the card belongs to that board and that the user can edit it (`write` permission, so observers cannot announce anything), and that the socket is subscribed to the board. Then it sends `card:editing:started` to the other users of the room. Every card where someone else is editing shows their avatars and "Ana está editando" at the bottom, and the open task modal says when someone else has the same task open, so the user knows that saving may end in the conflict described above.
+
+- **Where it is stored:** only in memory, next to the board presence in `BoardRooms`: each user's presence keeps `Map<cardId, Set<socket>>`. Nothing is written to the database.
+- **One indicator per user and card:** a repeated start does nothing, and a user with the same card open in two tabs is announced once; `card:editing:stopped` is sent when the last of those tabs closes the modal. A socket edits one card per board at a time: opening another card stops the previous one.
+- **Always cleared:** leaving the board (`unsubscribe:board`), closing the tab or a socket removed by the heartbeat stops every card of that socket, and the room gets `card:editing:stopped` before `presence:left`. Deleting a card, or moving it to another board, also clears its indicators.
+- **Own indicators are not shown:** the user's own sockets never receive their `started`/`stopped` messages, and `presence:list` leaves out the subscriber's own cards.
+- **Reconnection:** the page forgets the indicators when the connection drops (the new `presence:list` brings them back) and sends `card:editing:start` again after subscribing if the modal is still open, because the server forgot it when the old socket closed.
+- **Order:** messages from one socket are handled one at a time, in order. Otherwise a `stop` sent right after a `start` could be handled while the `start` is still checking permissions in the database, and the card would stay marked.
+
+To check it, open the same board in a normal window and in a private window with another member, and open a task in one of them: the card shows the editor's avatar in the other window, and it disappears when the modal closes or the window is closed. DevTools → Network → WS shows the `card:editing:*` messages. `test/integration/websocket.routes.test.ts` covers each rule above.
 
 #### Real-time resilience
 
@@ -614,8 +634,6 @@ The Module column maps each feature to the module it validates. Every module cla
   - `WEB-DESIGN`: Web: custom-made design system (Minor, bonus)
   - `WEB-TEST`: Web: testing infrastructure (Major, bonus)
 
-> **Note:** The following modules are not implemented yet: WEB-NOTIF
-
 ### Infrastructure and delivery
 
 | ID | Feature | Description | Team | Module(s) |
@@ -655,7 +673,7 @@ The suite has multiple layers, each with its own configuration, runtime characte
 | TEST-6 | Concurrency tests | Card moves and creations run in parallel in the PostgreSQL suite to prove that `@@unique(list_id, position)` holds under contention and that every move publishes exactly one WebSocket event. | P, R | `WEB-TEST`, `WEB-RT` |
 | TEST-7 | RBAC permission matrix tests | Every allowed and forbidden transition in the global, organization, and board role matrices is exercised in both the in-memory and PostgreSQL suites. | P, J | `WEB-TEST`, `UM-RBAC` |
 | TEST-8 | 2FA lifecycle tests | TOTP enrollment, confirmation, replay rejection, recovery-code consumption, and disable/regenerate flows run against a disposable PostgreSQL container. | P, J | `WEB-TEST`, `UM-2FA` |
-| TEST-9 | WebSocket route tests | Subscription, presence join/leave, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
+| TEST-9 | WebSocket route tests | Subscription, presence join/leave, editing indicators, and message validation are exercised in the in-memory suite; friend-presence and board-presence are covered end-to-end. | P, R | `WEB-TEST`, `WEB-RT` |
 | TEST-10 | Shell-based smoke suite | `test/smoke/public-api.sh` exercises the public API end-to-end against the live Compose stack, including rate-limit and revocation paths. | J | `WEB-TEST`, `WEB-API` |
 | TEST-11 | Coverage tooling | `@vitest/coverage-v8` is configured for both the unit and in-memory integration suites, producing per-file coverage reports. | J | `WEB-TEST` |
 | TEST-12 | Isolated test data and credentials | Every disposable runner uses test-only credentials and an ephemeral database; the application's primary database is never touched by tests. | R, J | `WEB-TEST` |
@@ -766,6 +784,7 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 | RT-8 | Next.js WS proxy | `server.mjs` forwards `wss://localhost/ws` to `ws://fastify:3000/ws` so WebSockets share the HTTPS origin. | R | `WEB-RT`, `WEB-FW` |
 | RT-9 | Live board mutations | Events carry `entityId`, `actorUserId` and `timestamp`; the socket that made the change is skipped (`X-Socket-Id`); REST results and live events go through the same idempotent `applyBoardEvent`, also during a resync. | R | `WEB-RT`, `WEB-COLLAB` |
 | RT-10 | Concurrent edits | Cards and lists carry a `version`; a write made from an old version gets `409` and the page refetches; older events are ignored; tested with two users against PostgreSQL. | R | `WEB-RT`, `WEB-COLLAB` |
+| RT-11 | Editing indicators | `card:editing:started`/`card:editing:stopped` show who has a card open, on the card and in the task modal; one indicator per user and card, in memory only, cleared on close, disconnect or card deletion. | R | `WEB-RT`, `WEB-COLLAB` |
 
 ### Public API
 
@@ -779,7 +798,15 @@ Testing infrastructure is not listed in the subject's module catalog. It is clai
 
 ### Notifications
 
-> **Note:** This module is not implemented yet, and it should be documented or removed.
+| ID | Feature | Description | Team | Module(s) |
+|---|---|---|---|---|
+| NOTIF-1 | Notification endpoints | Notifications can be managed through API endpoints. | J | `WEB-NOTIF` |
+| NOTIF-2 | Triggers for creation events | User-relevant creation events are notified, when: A card is assigned, a comment is created, a board member is added, an organization member is added. | J | `WEB-NOTIF` |
+| NOTIF-3 | Triggers for update events | User-relevant update events are notified, when: A card is moved between lists, a card due date is changed, an organization member's role is changed. | J | `WEB-NOTIF` |
+| NOTIF-4 | Triggers for delete events | User-relevant delete events are notified, when: A board member is removed, an organization member is removed, a card is deleted. | J | `WEB-NOTIF` |
+| NOTIF-5 | Testing coverage for notifications | All notification events are covered with tests: Card, comment, board, and organization events. | J | `WEB-NOTIF` |
+| NOTIF-6 | Frontend notification bell and unread count | A bell icon is displayed in the header showing the number of unread notifications. | G | `WEB-NOTIF` |
+| NOTIF-7 | Frontend notification list and read actions | User notifications are displayed in a list and can be marked as read. | G | `WEB-NOTIF` |
 
 ### Web Design
 
@@ -924,11 +951,11 @@ This table shows that every claimed module is backed by at least one feature abo
 | Module | Points | Backing features |
 |---|---|---|
 | `WEB-FW` | 2 | INFRA-1 through INFRA-7 |
-| `WEB-RT` | 2 | RT-1 through RT-10; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
+| `WEB-RT` | 2 | RT-1 through RT-11; LIST-2, LIST-3, CARD-2, CARD-3; USER-7 |
 | `WEB-API` | 2 | API-1 through API-5 |
 | `WEB-ORM` | 1 | INFRA-8 |
-| `WEB-NOTIF` | 1 | **NOTIF-1 — pending** |
-| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10 |
+| `WEB-NOTIF` | 1 | NOTIF-1 through NOTIF-7 |
+| `WEB-COLLAB` | 1 | LIST-1 through LIST-3; CARD-1 through CARD-4; CMT-1, CMT-2; RT-2, RT-3, RT-7, RT-9, RT-10, RT-11 |
 | `UM-ORG` | 2 | ORG-1, ORG-2, ORG-3; BOARD-1 |
 | `UM-RBAC` | 2 | AUTHZ-1 through AUTHZ-5; USER-8; ORG-2, ORG-3; BOARD-2, BOARD-3 |
 | `UM-2FA` | 1 | 2FA-1 through 2FA-5 |
@@ -955,6 +982,55 @@ Total major modules: 7 points
 Total minor modules: 5 points
 
 Calculation of total points: (7 pt * 2 pt) + 5 pt = 19 points
+
+### Real-time updates and real-time collaboration are two modules
+
+We claim two distinct modules: (1) Real-time updates via WebSockets — the infrastructure that pushes server-side changes to connected clients. (2) Real-time collaborative features — the shared experience layer on top of that infrastructure: presence (who is viewing), live awareness (who is editing what), and conflict-free concurrent editing. The two are related but distinct; the first is a transport, the second is a collaboration feature.
+
+In practice, the first module knows nothing about boards, cards or users working together: it would work the same for any other data. The second one decides who is on a board, what each change means for the others, and what happens when two people change the same thing. The interpretation we chose for the collaboration module, and why, is recorded in [document/md/decisions.md](document/md/decisions.md).
+
+#### Web: real-time updates via WebSockets (Major, `WEB-RT`, Epic 5)
+
+The transport: one authenticated, long-lived connection per browser tab that the server can push to and that survives restarts.
+
+| What | Where |
+| --- | --- |
+| WebSocket proxy in the custom HTTPS server: forwards `wss://localhost/ws` to Fastify | [`frontend/server.mjs`](frontend/server.mjs) |
+| `/ws` endpoint, message dispatch and graceful shutdown | [`src/ws/registerWebSocket.ts`](src/ws/registerWebSocket.ts) |
+| Authentication of the upgrade with the session cookie (`4401` otherwise) | [`src/ws/authenticateSocket.ts`](src/ws/authenticateSocket.ts) |
+| Validation of every client message with zod | [`src/ws/types.ts`](src/ws/types.ts) |
+| Heartbeat: ping every 30 s, dead sockets terminated after 60 s | [`src/ws/heartbeat.ts`](src/ws/heartbeat.ts) |
+| Interface the services use to push an event to a board, without knowing about sockets | [`src/ws/boardEvents.ts`](src/ws/boardEvents.ts) |
+| Client connection, reconnection with exponential backoff and jitter, resubscription | [`frontend/lib/useBoardSocket.ts`](frontend/lib/useBoardSocket.ts) |
+
+Features: RT-1, RT-2, RT-4 to RT-8. Tests: [`test/integration/websocket.routes.test.ts`](test/integration/websocket.routes.test.ts) (authentication, validation, subscriptions, cleanup of dropped sockets) and [`src/ws/heartbeat.test.ts`](src/ws/heartbeat.test.ts).
+
+#### Web: real-time collaborative features (Minor, `WEB-COLLAB`, Epic 9)
+
+The collaboration layer: who is on the board, what the others are doing, and no lost or corrupted data when two people change the same thing.
+
+| What | Where |
+| --- | --- |
+| Presence store: who is viewing each board, one entry per user however many tabs they have | `BoardRooms` (`join`, `leave`, `remove`) in [`src/ws/boardRooms.ts`](src/ws/boardRooms.ts); shown by [`BoardPresence.tsx`](frontend/components/board/boardPresence/BoardPresence.tsx) |
+| Fan-out of every change to the board's room, skipping the socket that made it | `this.boardEvents.publish(...)` in [`src/modules/cards/cards.service.ts`](src/modules/cards/cards.service.ts) and [`src/modules/lists/lists.service.ts`](src/modules/lists/lists.service.ts); `BoardRooms.publish` and [`src/ws/originSocket.ts`](src/ws/originSocket.ts) |
+| Applying changes on the board page: REST results and live events, idempotent, older versions ignored | [`applyBoardEvent.ts`](frontend/components/board/applyBoardEvent.ts), [`useBoardSync.ts`](frontend/components/board/useBoardSync.ts), [`useKanbanHandlers.ts`](frontend/components/board/kanbanBoard/useKanbanHandlers.ts) |
+| Conflict resolution transaction: row lock, version check and write in one transaction, `409` for a stale write | `lockActiveCard`, `update` and `move` in [`src/modules/cards/cards.prismaRepository.ts`](src/modules/cards/cards.prismaRepository.ts); `update` in [`src/modules/lists/lists.prismaRepository.ts`](src/modules/lists/lists.prismaRepository.ts) |
+| Unique positions under concurrent moves: per-list advisory lock and retries | `retryPositions` and `lockActiveLists` in [`src/modules/cards/cards.prismaRepository.ts`](src/modules/cards/cards.prismaRepository.ts) |
+| Live awareness: who is editing which card | `startEditing` and `stopEditing` in [`src/ws/boardRooms.ts`](src/ws/boardRooms.ts); [`CardEditors.tsx`](frontend/components/board/taskCard/CardEditors.tsx) and the notice in [`TaskModal.tsx`](frontend/components/board/taskModal/TaskModal.tsx) |
+
+Features: RT-3, RT-9 to RT-11, CARD-2, LIST-2. Tests: presence, live mutations and editing indicators in [`test/integration/websocket.routes.test.ts`](test/integration/websocket.routes.test.ts); two users editing the same card and list against PostgreSQL in [`test/integration/concurrency.postgres.test.ts`](test/integration/concurrency.postgres.test.ts) (`npm run test:cards:integration`). How each part works is described in [WebSockets](#websockets), [Concurrent edits](#concurrent-edits-story-93) and [Editing indicators](#editing-indicators-story-94).
+
+#### Real-time collaboration demo (two browsers, about 90 seconds)
+
+Before starting: run `docker compose up --build`, register two users (Alice and Bob) at `https://localhost/signup`, and as Alice create a workspace, add Bob to it as a member in the workspace settings, and create a board with two lists and one card. Use a normal window for Alice and a private window (or another browser) for Bob, so that they do not share the session cookie.
+
+1. **Presence.** Alice opens the board. Bob opens the same board. Within two seconds, each header shows both avatars. Hovering an avatar shows the name.
+2. **Live changes.** Alice creates a card, edits its title, and moves it to the other list. Bob's board shows each change at once, without reloading.
+3. **Who is editing.** Alice opens the card. In Bob's board, the card shows Alice's avatar and "Alice está editando". Bob opens the same card: his task modal says that Alice is editing it.
+4. **Concurrent edit.** With both modals open on that card, Alice changes the title and saves. Then Bob changes the title and saves. Bob's save is rejected without losing anything: his modal keeps what he typed and says that someone else changed the task, and his board shows Alice's title. Both boards now show the same card. Bob reopens the task and can save again on top of Alice's change.
+5. **Leaving.** Alice closes her window. Within a second, Bob's header no longer shows her, and no card shows her as editing.
+
+Optional: with both windows open, run `docker compose restart fastify`. Both boards show that the real-time connection is down, reconnect on their own, and keep working.
 
 - **User Management — Organization system** ([three-minute organizations demo](document/md/organizations.md))
 
