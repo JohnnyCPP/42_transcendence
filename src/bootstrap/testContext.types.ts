@@ -3,6 +3,7 @@ import type { AuthenticationRepository } from "../modules/authentication/authent
 import type { AuthenticationService } from "../modules/authentication/authentication.service.js";
 import type { BoardsService } from "../modules/boards/boards.service.js";
 import type { CardsService } from "../modules/cards/cards.service.js";
+import type { LabelsService } from "../modules/labels/labels.service.js";
 import type { ListsService } from "../modules/lists/lists.service.js";
 import type { OrganizationsService } from "../modules/organizations/organizations.service.js";
 import type { PresenceService } from "../ws/presenceService.js";
@@ -31,6 +32,7 @@ declare module "fastify" {
 			authenticationRepository: AuthenticationRepository;
 			boardsService: BoardsService;
 			cardsService: CardsService;
+			labelsService: LabelsService;
 			listsService: ListsService;
 			organizationsService: OrganizationsService;
 			publicApiService: PublicApiService;

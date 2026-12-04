@@ -4,6 +4,7 @@ import { BoardsService } from "../modules/boards/boards.service.js";
 import { CardsService } from "../modules/cards/cards.service.js";
 import { CommentsService } from "../modules/comments/comments.service.js";
 import { FriendsService } from "../modules/friends/friends.service.js";
+import { LabelsService } from "../modules/labels/labels.service.js";
 import { ListsService } from "../modules/lists/lists.service.js";
 import { NotificationsService } from "../modules/notifications/notifications.service.js";
 import { OrganizationsService } from "../modules/organizations/organizations.service.js";
@@ -30,6 +31,7 @@ export	type	Services =
 	cardsService: CardsService;
 	commentsService: CommentsService;
 	friendsService: FriendsService;
+	labelsService: LabelsService;
 	listsService: ListsService;
 	notificationsService: NotificationsService;
 	organizationsService: OrganizationsService;
@@ -52,6 +54,7 @@ export	function	createServices(repositories: Repositories,
 	let	cardsService;
 	let	commentsService;
 	let	friendsService;
+	let	labelsService;
 	let	listsService;
 	let	notificationDispatcher;
 	let	notificationsService;
@@ -84,6 +87,7 @@ export	function	createServices(repositories: Repositories,
 	boardsService = new BoardsService(repositories.boardsRepository, organizationsService, notificationsService);
 	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
 	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents, notificationsService);
+	labelsService = new LabelsService(repositories.labelsRepository, boardsService, cardsService, boardEvents);
 	commentsService = new CommentsService(repositories.commentsRepository, cardsService, notificationsService);
 	friendsService = new FriendsService(repositories.friendsRepository, usersService, presence);
 	publicApiService = new PublicApiService(boardsService, listsService, cardsService);
@@ -95,6 +99,7 @@ export	function	createServices(repositories: Repositories,
 		cardsService,
 		commentsService,
 		friendsService,
+		labelsService,
 		listsService,
 		notificationsService,
 		organizationsService,

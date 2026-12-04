@@ -6,6 +6,7 @@ import { registerBoardRoutes } from "../modules/boards/boards.routes.js";
 import { registerCardRoutes } from "../modules/cards/cards.routes.js";
 import { registerCommentRoutes } from "../modules/comments/comments.routes.js";
 import { registerFriendRoutes } from "../modules/friends/friends.routes.js";
+import { registerLabelRoutes } from "../modules/labels/labels.routes.js";
 import { registerListRoutes } from "../modules/lists/lists.routes.js";
 import { registerNotificationsRoutes } from "../modules/notifications/notifications.routes.js";
 import { registerOrganizationRoutes } from "../modules/organizations/organizations.routes.js";
@@ -29,6 +30,7 @@ export async function registerAppRoutes(fastifyInstance: FastifyInstance,
 	await registerCardRoutes(fastifyInstance, services.cardsService, services.sessionsService);
 	await registerCommentRoutes(fastifyInstance, services.commentsService, services.sessionsService);
 	await registerFriendRoutes(fastifyInstance, services.sessionsService, services.friendsService);
+	await registerLabelRoutes(fastifyInstance, services.labelsService, services.sessionsService);
 	await registerListRoutes(fastifyInstance, services.listsService, services.sessionsService);
 	await registerNotificationsRoutes(fastifyInstance, services.notificationsService, services.sessionsService);
 	await registerOrganizationRoutes(fastifyInstance, services.organizationsService, services.sessionsService);

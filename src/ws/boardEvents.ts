@@ -9,12 +9,17 @@
  */
 import type { BoardList } from "../modules/lists/lists.types.js";
 import type { Card } from "../modules/cards/cards.types.js";
+import type { Label } from "../modules/labels/labels.types.js";
 
 export	type	BoardEvent =
 	| { type: "card:created"; card: Card }
 	| { type: "card:updated"; card: Card }
 	| { type: "card:moved"; card: Card; fromListId: string }
 	| { type: "card:deleted"; cardId: string; listId: string }
+	| { type: "card:labels-changed"; cardId: string; labels: Label[] }
+	| { type: "label:created"; label: Label }
+	| { type: "label:updated"; label: Label }
+	| { type: "label:deleted"; labelId: string }
 	| { type: "list:created"; list: BoardList }
 	| { type: "list:updated"; list: BoardList }
 	| { type: "list:deleted"; listId: string };
@@ -47,7 +52,13 @@ function	entityIdOf(event: BoardEvent): string
 		case "card:moved":
 			return event.card.id;
 		case "card:deleted":
+		case "card:labels-changed":
 			return event.cardId;
+		case "label:created":
+		case "label:updated":
+			return event.label.id;
+		case "label:deleted":
+			return event.labelId;
 		case "list:created":
 		case "list:updated":
 			return event.list.id;
