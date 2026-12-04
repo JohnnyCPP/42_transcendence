@@ -15,6 +15,8 @@ import {
   buttonClassName,
   uiStyles,
 } from '@/components/ui';
+import { ProfileFriendsList } from '@/components/people/ProfileFriendsList';
+import { useProfileFriends } from '@/components/people/useProfileFriends';
 import { useProfileForm } from './useProfileForm';
 import { AvatarEditor } from './AvatarEditor';
 
@@ -98,7 +100,7 @@ function ProfileView({
   onEdit: () => void;
 }) {
   return (
-    <section className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}>
+    <section className={`space-y-5 ${uiStyles.surfaceCard}`}>
       <ProfileAvatar user={user} avatarUrl={avatarUrl} />
 
       <div className="space-y-3">
@@ -246,6 +248,7 @@ export function ProfilePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const form = useProfileForm();
+  const friends = useProfileFriends(form.user?.id);
 
   return (
     <ProtectedRoute>
@@ -272,12 +275,20 @@ export function ProfilePage() {
               )}
             </>
           ) : (
-            <ProfileView
-              user={form.user}
-              avatarUrl={form.profile.avatarUrl}
-              bio={form.bio}
-              onEdit={() => setIsEditing(true)}
-            />
+            <div className="grid max-w-4xl gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <ProfileView
+                user={form.user}
+                avatarUrl={form.profile.avatarUrl}
+                bio={form.bio}
+                onEdit={() => setIsEditing(true)}
+              />
+              <ProfileFriendsList
+                friends={friends.friends}
+                isLoading={friends.isLoading}
+                error={friends.error}
+                title="Mis amigos"
+              />
+            </div>
           )}
         </div>
       </AppShell>

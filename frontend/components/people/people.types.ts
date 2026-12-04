@@ -10,6 +10,8 @@
  * - `POST /friends/requests/:id/accept|decline`
  * - `DELETE /friends/:userId`
  * - `GET /users/:id/profile` → `{ user: ApiPublicProfile }`
+ * - `GET /users/:id/friends` → `{ friends: ApiFriendUser[] }`
+ *   (`onlineStatus` es `null` si el visitante no puede ver esa presencia)
  *
  * `GET /users/:id` (gestión) sigue siendo solo mod/admin.
  */

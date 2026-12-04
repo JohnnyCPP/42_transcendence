@@ -13,7 +13,9 @@ import {
   uiStyles,
 } from '@/components/ui';
 import { FriendActionButtons } from './FriendActionButtons';
+import { ProfileFriendsList } from './ProfileFriendsList';
 import { UserAvatar } from './UserAvatar';
+import { useProfileFriends } from './useProfileFriends';
 import { usePublicProfile } from './usePublicProfile';
 import { getPublicDisplayName } from './people.utils';
 import type { PublicProfile } from './people.types';
@@ -39,13 +41,14 @@ function formatJoinedAt(iso: string): string {
 /**
  * Perfil público de otro usuario (o el propio si el id coincide).
  * Misma familia visual que `/profile`, sin edición aquí.
- * Datos: `GET /users/:id/profile` + acciones de amistad.
+ * Datos: `GET /users/:id/profile`, amigos `GET /users/:id/friends`, acciones.
  */
 export function PublicProfilePage() {
   const params = useParams<{ userId: string }>();
   const userId = params.userId;
   const [shellSearch, setShellSearch] = useState('');
   const profile = usePublicProfile(userId);
+  const friends = useProfileFriends(userId);
   const user = profile.profile;
 
   return (
@@ -96,64 +99,72 @@ export function PublicProfilePage() {
               description="El perfil no existe o no está disponible."
             />
           ) : (
-            <section className={`max-w-xl space-y-5 ${uiStyles.surfaceCard}`}>
-              <div className="flex flex-wrap items-center gap-4">
-                <UserAvatar user={user} size="lg" />
-                <div className="min-w-0 space-y-1">
-                  <p className="truncate text-lg font-semibold text-on-surface">
-                    {getPublicDisplayName(user)}
-                  </p>
-                  <p className="truncate text-sm text-on-surface-variant">
-                    @{user.username}
-                  </p>
-                  {user.online !== undefined && (
-                    <p className="text-xs text-on-surface-variant">
-                      {user.online ? 'En línea' : 'Desconectado'}
+            <div className="grid max-w-4xl gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <section className={`space-y-5 ${uiStyles.surfaceCard}`}>
+                <div className="flex flex-wrap items-center gap-4">
+                  <UserAvatar user={user} size="lg" />
+                  <div className="min-w-0 space-y-1">
+                    <p className="truncate text-lg font-semibold text-on-surface">
+                      {getPublicDisplayName(user)}
                     </p>
-                  )}
+                    <p className="truncate text-sm text-on-surface-variant">
+                      @{user.username}
+                    </p>
+                    {user.online !== undefined && (
+                      <p className="text-xs text-on-surface-variant">
+                        {user.online ? 'En línea' : 'Desconectado'}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="space-y-3">
-                <div>
-                  <p className={uiStyles.formLabel}>Username</p>
-                  <p className="text-sm text-on-surface">@{user.username}</p>
+                <div className="space-y-3">
+                  <div>
+                    <p className={uiStyles.formLabel}>Username</p>
+                    <p className="text-sm text-on-surface">@{user.username}</p>
+                  </div>
+                  <div>
+                    <p className={uiStyles.formLabel}>Nombre visible</p>
+                    <p className="text-sm text-on-surface">
+                      {user.displayName?.trim() || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className={uiStyles.formLabel}>Biografía</p>
+                    <p className="whitespace-pre-wrap text-sm text-on-surface">
+                      {user.bio?.trim() || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className={uiStyles.formLabel}>Miembro desde</p>
+                    <p className="text-sm text-on-surface">
+                      {formatJoinedAt(user.createdAt)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className={uiStyles.formLabel}>Rol</p>
+                    <p className="text-sm text-on-surface">
+                      {ROLE_LABELS[user.role] ?? user.role}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className={uiStyles.formLabel}>Nombre visible</p>
-                  <p className="text-sm text-on-surface">
-                    {user.displayName?.trim() || '—'}
-                  </p>
-                </div>
-                <div>
-                  <p className={uiStyles.formLabel}>Biografía</p>
-                  <p className="whitespace-pre-wrap text-sm text-on-surface">
-                    {user.bio?.trim() || '—'}
-                  </p>
-                </div>
-                <div>
-                  <p className={uiStyles.formLabel}>Miembro desde</p>
-                  <p className="text-sm text-on-surface">
-                    {formatJoinedAt(user.createdAt)}
-                  </p>
-                </div>
-                <div>
-                  <p className={uiStyles.formLabel}>Rol</p>
-                  <p className="text-sm text-on-surface">
-                    {ROLE_LABELS[user.role] ?? user.role}
-                  </p>
-                </div>
-              </div>
 
-              <FriendActionButtons
-                status={profile.status}
-                isBusy={profile.isBusy}
-                onAdd={profile.handleAdd}
-                onRemove={profile.handleRemove}
-                onAccept={profile.handleAccept}
-                onReject={profile.handleReject}
+                <FriendActionButtons
+                  status={profile.status}
+                  isBusy={profile.isBusy}
+                  onAdd={profile.handleAdd}
+                  onRemove={profile.handleRemove}
+                  onAccept={profile.handleAccept}
+                  onReject={profile.handleReject}
+                />
+              </section>
+
+              <ProfileFriendsList
+                friends={friends.friends}
+                isLoading={friends.isLoading}
+                error={friends.error}
               />
-            </section>
+            </div>
           )}
         </div>
       </AppShell>

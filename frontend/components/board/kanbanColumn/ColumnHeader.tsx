@@ -9,6 +9,8 @@ interface ColumnHeaderProps {
   taskCount: number;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
+  /** Desactiva chevrons mientras hay un reorder en vuelo. */
+  movesDisabled?: boolean;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
   onRename: () => void;
@@ -25,6 +27,7 @@ export default function ColumnHeader({
   taskCount,
   canMoveLeft = false,
   canMoveRight = false,
+  movesDisabled = false,
   onMoveLeft,
   onMoveRight,
   onRename,
@@ -45,21 +48,27 @@ export default function ColumnHeader({
         <div className="flex items-center gap-0.5">
           <button
             type="button"
-            disabled={!canMoveLeft}
+            disabled={movesDisabled || !canMoveLeft}
             onClick={onMoveLeft}
             className="rounded-md p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-30"
             aria-label="Mover columna a la izquierda"
-            title="Mover a la izquierda"
+            title={
+              movesDisabled
+                ? 'Guardando orden…'
+                : 'Mover a la izquierda'
+            }
           >
             <Icon name="chevron_left" size="md" />
           </button>
           <button
             type="button"
-            disabled={!canMoveRight}
+            disabled={movesDisabled || !canMoveRight}
             onClick={onMoveRight}
             className="rounded-md p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-30"
             aria-label="Mover columna a la derecha"
-            title="Mover a la derecha"
+            title={
+              movesDisabled ? 'Guardando orden…' : 'Mover a la derecha'
+            }
           >
             <Icon name="chevron_right" size="md" />
           </button>
@@ -67,14 +76,16 @@ export default function ColumnHeader({
           <div className="relative">
             <button
               type="button"
+              disabled={movesDisabled}
               onClick={() => setIsMenuOpen((prev) => !prev)}
-              className="rounded-md p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+              className="rounded-md p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-30"
               aria-label="Acciones de la columna"
+              title={movesDisabled ? 'Guardando orden…' : undefined}
             >
               <Icon name="more_horiz" size="md" />
             </button>
 
-            {isMenuOpen && (
+            {isMenuOpen && !movesDisabled && (
               <div className="absolute right-0 top-10 z-20 min-w-40 rounded-xl border border-outline-variant bg-white p-1 shadow-lg">
                 <button
                   type="button"

@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import type { BoardEvent } from '@/lib/useBoardSocket';
 import {
@@ -15,7 +21,7 @@ import {
   addCardLabel,
   removeCardLabel,
 } from '../boardApi';
-import type { ApiLabel } from '../boardApi.types';
+import type { ApiLabel, ApiList } from '../boardApi.types';
 import { isConflictError } from '@/lib/apiClient';
 
 /** Reordena columnas en memoria según `listIds` (sin eventos WS). */
@@ -31,6 +37,34 @@ function reorderColumnsByIds(
   });
   for (const column of columns) {
     if (!listIds.includes(column.id)) ordered.push(column);
+  }
+  return ordered;
+}
+
+/**
+ * Aplica el orden y las `version` que devolvió `reorderLists`.
+ * Sin esto, un rename posterior puede mandar una version vieja → 409.
+ */
+function applyServerListOrder(
+  columns: BoardColumn[],
+  lists: ApiList[]
+): BoardColumn[] {
+  const byId = new Map(columns.map((column) => [column.id, column]));
+  const ordered: BoardColumn[] = [];
+
+  lists.forEach((list, index) => {
+    const column = byId.get(list.id);
+    if (!column) return;
+    ordered.push({
+      ...column,
+      title: list.name,
+      position: list.position ?? index,
+      version: list.version,
+    });
+  });
+
+  for (const column of columns) {
+    if (!lists.some((list) => list.id === column.id)) ordered.push(column);
   }
   return ordered;
 }
@@ -95,6 +129,12 @@ export function useKanbanHandlers({
   onSelectedTaskChange,
   onSelectedColumnIdChange,
 }: UseKanbanHandlersProps): UseKanbanHandlersReturn {
+  /** Siempre la última foto de columnas (evita version stale tras reorder). */
+  const columnsRef = useRef(columns);
+  useEffect(() => {
+    columnsRef.current = columns;
+  }, [columns]);
+
   const reloadOnConflict = useCallback(
     (error: unknown): never => {
       if (isConflictError(error)) resync();
@@ -270,19 +310,31 @@ export function useKanbanHandlers({
   /**
    * Renombra la list en el API y actualiza el título de la columna.
    *
-   * `PATCH /lists/:listId` → usa `list.name` del servidor en el estado.
+   * `PATCH /lists/:listId` → aplica `name`/`version` del servidor en local
+   * (además de `applyEvent`) para que el título no quede pillado si el
+   * evento se descarta por carrera de versiones tras un reorder.
    */
   const handleRenameColumn = useCallback(
     async (columnId: string, title: string): Promise<void> => {
-      const version = columns.find((column) => column.id === columnId)?.version;
+      const nextTitle = title.trim();
+      const version = columnsRef.current.find(
+        (column) => column.id === columnId
+      )?.version;
       try {
-        const list = await updateList(columnId, title.trim(), version);
+        const list = await updateList(columnId, nextTitle, version);
+        setColumns((current) =>
+          current.map((column) =>
+            column.id === columnId
+              ? { ...column, title: list.name, version: list.version }
+              : column
+          )
+        );
         applyEvent({ type: 'list:updated', boardId, list });
       } catch (error) {
         reloadOnConflict(error);
       }
     },
-    [boardId, columns, applyEvent, reloadOnConflict]
+    [boardId, applyEvent, setColumns, reloadOnConflict]
   );
 
   /**
@@ -304,6 +356,7 @@ export function useKanbanHandlers({
    *
    * Solo REST + estado local (`setColumns`). No emite ni tipa eventos WS.
    * `POST /boards/:boardId/lists/reorder` exige **todas** las listIds activas.
+   * Tras el POST se aplican las `version` del servidor para no romper renames.
    */
   const handleMoveColumn = useCallback(
     async (columnId: string, direction: -1 | 1): Promise<void> => {
@@ -319,12 +372,7 @@ export function useKanbanHandlers({
       setColumns((current) => reorderColumnsByIds(current, listIds));
       try {
         const lists = await reorderLists(boardId, listIds);
-        setColumns((current) =>
-          reorderColumnsByIds(
-            current,
-            lists.map((list) => list.id)
-          )
-        );
+        setColumns((current) => applyServerListOrder(current, lists));
       } catch (error) {
         resync();
         throw error;

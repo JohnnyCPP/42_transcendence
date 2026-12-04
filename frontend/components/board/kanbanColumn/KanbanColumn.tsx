@@ -19,6 +19,8 @@ interface KanbanColumnProps {
   column: BoardColumn;
   canMoveLeft?: boolean;
   canMoveRight?: boolean;
+  /** Desactiva chevrons de reorder mientras persiste otro move. */
+  movesDisabled?: boolean;
   /** Quién más está editando cada tarjeta, por id (Story 9.4). */
   editorsByCard?: Record<string, CardEditor[]>;
   /** Lookup de assignees para pintar avatares en cada card. */
@@ -29,7 +31,7 @@ interface KanbanColumnProps {
   onTaskClick: (task: TaskItem, columnId: string) => void;
   onDuplicateTask: (taskId: string, columnId: string) => void;
   onDeleteTask: (taskId: string, columnId: string) => void;
-  onRenameColumn: (columnId: string, title: string) => void;
+  onRenameColumn: (columnId: string, title: string) => void | Promise<void>;
   onDeleteColumn: (columnId: string) => void;
   onMoveColumn?: (columnId: string, direction: -1 | 1) => void;
 }
@@ -46,6 +48,7 @@ export default function KanbanColumn({
   column,
   canMoveLeft = false,
   canMoveRight = false,
+  movesDisabled = false,
   editorsByCard,
   assigneesById,
   labelsById,
@@ -107,14 +110,22 @@ export default function KanbanColumn({
     setIsRenameDialogOpen(true);
   };
 
-  const handleConfirmRename = () => {
+  const handleConfirmRename = async () => {
     if (!columnTitle.trim()) {
       setColumnTitleError('El nombre de la columna es obligatorio.');
       return;
     }
 
-    onRenameColumn(column.id, columnTitle);
-    setIsRenameDialogOpen(false);
+    try {
+      await onRenameColumn(column.id, columnTitle);
+      setIsRenameDialogOpen(false);
+    } catch (error) {
+      setColumnTitleError(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo renombrar la columna'
+      );
+    }
   };
 
   const handleConfirmDelete = () => {
@@ -133,6 +144,7 @@ export default function KanbanColumn({
           taskCount={column.tasks.length}
           canMoveLeft={canMoveLeft}
           canMoveRight={canMoveRight}
+          movesDisabled={movesDisabled}
           onMoveLeft={() => onMoveColumn?.(column.id, -1)}
           onMoveRight={() => onMoveColumn?.(column.id, 1)}
           onRename={handleOpenRenameDialog}

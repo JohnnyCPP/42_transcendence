@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  FriendRequestsButton,
   HeaderProps,
   MobileMenuButton,
   NotificationButton,
@@ -11,7 +12,7 @@ import {
 /**
  * Header reutilizable en la aplicación.
  *
- * Reúne búsqueda, acceso rápido a nueva tarea, notificaciones y perfil.
+ * Reúne búsqueda, solicitudes de amistad, notificaciones y perfil.
  * El mismo componente se usa tanto en el dashboard como en el tablero.
  */
 export default function Header({
@@ -26,8 +27,8 @@ export default function Header({
       <SearchBar value={searchQuery} onChange={onSearchChange} />
 
       <div className="flex items-center gap-4 ml-auto">
+        <FriendRequestsButton />
         <NotificationButton />
-
         <ProfileMenu />
       </div>
     </header>

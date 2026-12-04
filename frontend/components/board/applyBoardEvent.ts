@@ -51,11 +51,16 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
       if (columns.some((column) => column.id === event.list.id)) return columns;
       return [...columns, { id: event.list.id, title: event.list.name, tasks: [], version: event.list.version }];
     case 'list:updated':
-      return columns.map((column) =>
-        column.id === event.list.id && !isOlder(event.list.version, column.version)
-          ? { ...column, title: event.list.name, version: event.list.version }
-          : column
-      );
+      return columns.map((column) => {
+        if (column.id !== event.list.id) return column;
+        // Evento antiguo (p. ej. WS de un reorder que llega tras un rename).
+        if (isOlder(event.list.version, column.version)) return column;
+        return {
+          ...column,
+          title: event.list.name,
+          version: event.list.version,
+        };
+      });
     case 'list:deleted':
       return columns.filter((column) => column.id !== event.listId);
   }

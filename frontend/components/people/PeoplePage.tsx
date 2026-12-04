@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import {
@@ -18,6 +19,12 @@ import { UserListItem } from './UserListItem';
 import { UserAvatar } from './UserAvatar';
 import { usePeopleDirectory } from './usePeopleDirectory';
 import { getPublicDisplayName } from './people.utils';
+import type { PeopleTab } from './people.types';
+
+function initialTabFromSearch(tab: string | null): PeopleTab {
+  if (tab === 'pending' || tab === 'friends' || tab === 'search') return tab;
+  return 'search';
+}
 
 /** Cabecera de la página Personas. */
 function PeopleHeader() {
@@ -45,7 +52,10 @@ function PeopleHeader() {
  */
 export function PeoplePage() {
   const [shellSearch, setShellSearch] = useState('');
-  const directory = usePeopleDirectory('search');
+  const searchParams = useSearchParams();
+  const directory = usePeopleDirectory(
+    initialTabFromSearch(searchParams.get('tab'))
+  );
 
   const listUsers =
     directory.tab === 'friends' ? directory.friends : directory.results;

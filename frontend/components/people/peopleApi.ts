@@ -2,7 +2,7 @@
  * Cliente tipado people / friends (API real).
  *
  * Rutas: ver contrato en `people.types.ts`.
- * Pendiente FE: presencia friends (WS/REST).
+ * Presencia live de amigos (WS): fuera de este cableado REST.
  */
 
 import { apiFetch } from '@/lib/apiClient';
@@ -45,9 +45,22 @@ export async function getPublicUser(userId: string): Promise<PublicProfile> {
   return mapApiPublicProfile(data.user);
 }
 
-/** `GET /friends` */
+/** `GET /friends` — amigos del usuario de sesión. */
 export async function listFriends(): Promise<PublicUser[]> {
   const data = await apiFetch<{ friends: ApiFriendUser[] }>('/friends');
+  return data.friends.map(mapApiFriend);
+}
+
+/**
+ * `GET /users/:id/friends` — amigos del perfil visitado.
+ *
+ * Misma shape que `/friends`; `onlineStatus` puede ser `null` si el
+ * visitante no es amigo de ese contacto (ni es él mismo).
+ */
+export async function listUserFriends(userId: string): Promise<PublicUser[]> {
+  const data = await apiFetch<{ friends: ApiFriendUser[] }>(
+    `/users/${userId}/friends`
+  );
   return data.friends.map(mapApiFriend);
 }
 
