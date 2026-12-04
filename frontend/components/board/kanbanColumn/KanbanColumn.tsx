@@ -5,6 +5,10 @@ import { BoardColumn, TaskItem, TaskPriority } from '@/types/board';
 import { ConfirmDialog, TextInputDialog } from '@/components/ui';
 import TaskCard from '@/components/board/taskCard';
 import type { CardEditor } from '@/lib/useBoardSocket';
+import type {
+  AssigneeOption,
+  BoardLabelOption,
+} from '@/components/board/boardCollab.types';
 import ColumnHeader from './ColumnHeader';
 import AddTaskForm from './AddTaskForm';
 import AddTaskButton from './AddTaskButton';
@@ -17,6 +21,10 @@ interface KanbanColumnProps {
   canMoveRight?: boolean;
   /** Quién más está editando cada tarjeta, por id (Story 9.4). */
   editorsByCard?: Record<string, CardEditor[]>;
+  /** Lookup de assignees para pintar avatares en cada card. */
+  assigneesById?: Map<string, AssigneeOption>;
+  /** Lookup de labels del board para pintar chips en cada card. */
+  labelsById?: Map<string, BoardLabelOption>;
   onAddTask: (columnId: string, title: string, priority: TaskPriority) => void;
   onTaskClick: (task: TaskItem, columnId: string) => void;
   onDuplicateTask: (taskId: string, columnId: string) => void;
@@ -27,8 +35,11 @@ interface KanbanColumnProps {
 }
 
 /**
- * Columna del tablero Kanban
- * Orquestrador que combina header, tareas y formulario de agregar
+ * Columna del tablero Kanban.
+ *
+ * Orquestador que combina header, tareas y formulario de agregar.
+ * CARD-4: resuelve `task.assigneeIds` / `task.labelIds` con los lookups
+ * `assigneesById` / `labelsById` antes de pintar cada `TaskCard`.
  */
 export default function KanbanColumn({
   canWrite = true,
@@ -36,6 +47,8 @@ export default function KanbanColumn({
   canMoveLeft = false,
   canMoveRight = false,
   editorsByCard,
+  assigneesById,
+  labelsById,
   onAddTask,
   onTaskClick,
   onDuplicateTask,
@@ -132,9 +145,21 @@ export default function KanbanColumn({
               key={task.id}
               task={task}
               editors={editorsByCard?.[task.id]}
-              onClick={canWrite ? () => onTaskClick(task, column.id) : undefined}
-              onDuplicate={canWrite ? () => onDuplicateTask(task.id, column.id) : undefined}
-              onDelete={canWrite ? () => onDeleteTask(task.id, column.id) : undefined}
+              assignees={task.assigneeIds
+                ?.map((id) => assigneesById?.get(id))
+                .filter((user): user is AssigneeOption => Boolean(user))}
+              labels={task.labelIds
+                ?.map((id) => labelsById?.get(id))
+                .filter((label): label is BoardLabelOption => Boolean(label))}
+              onClick={() => onTaskClick(task, column.id)}
+              onDuplicate={
+                canWrite
+                  ? () => onDuplicateTask(task.id, column.id)
+                  : undefined
+              }
+              onDelete={
+                canWrite ? () => onDeleteTask(task.id, column.id) : undefined
+              }
             />
           ))}
         </div>

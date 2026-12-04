@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BoardColumn, BoardFilters } from '@/types/board';
 import { EmptyState, Icon, TextInputDialog } from '@/components/ui';
 import KanbanColumn from '../kanbanColumn';
@@ -10,6 +10,15 @@ import { useKanbanHandlers } from './useKanbanHandlers';
 import { useBoardSocket, type CardEditor } from '@/lib/useBoardSocket';
 import { useBoardSync } from '../useBoardSync';
 import type { BoardPresenceState } from '../boardPresence/BoardPresence';
+import type {
+  AssigneeOption,
+  BoardLabelOption,
+} from '../boardCollab.types';
+import {
+  createBoardLabel,
+  deleteBoardLabel,
+  updateBoardLabel,
+} from '../boardApi';
 
 // Props del tablero Kanban.
 interface KanbanBoardProps {
@@ -19,6 +28,12 @@ interface KanbanBoardProps {
   initialColumns: BoardColumn[];
   searchQuery: string;
   filters: BoardFilters;
+  /** Candidatos a asignar (members de la org). */
+  assigneeOptions?: AssigneeOption[];
+  /** Labels del board (CARD-4). */
+  boardLabels?: BoardLabelOption[];
+  /** Actualiza el catálogo de labels en la página tras create/update/delete. */
+  onBoardLabelsChange?: (labels: BoardLabelOption[]) => void;
   /** Quién está viendo el tablero; la página lo pinta en la cabecera. */
   onPresenceChange?: (presence: BoardPresenceState) => void;
 }
@@ -30,6 +45,8 @@ interface KanbanBoardProps {
  * columna. También abre el modal de tarea cuando hay una tarjeta seleccionada.
  *
  * `boardId` llega desde `BoardPageClient` para persistir listas nuevas.
+ * CARD-4: `assigneeOptions` / `boardLabels` alimentan el modal y las cards;
+ * `onBoardLabelsChange` mantiene el catálogo tras create/update/delete de labels.
  */
 export default function KanbanBoard({
   canWrite = true,
@@ -37,6 +54,9 @@ export default function KanbanBoard({
   initialColumns,
   searchQuery,
   filters,
+  assigneeOptions = [],
+  boardLabels = [],
+  onBoardLabelsChange,
   onPresenceChange,
 }: KanbanBoardProps) {
   const [isAddColumnDialogOpen, setIsAddColumnDialogOpen] = useState(false);
@@ -86,6 +106,80 @@ export default function KanbanBoard({
     for (const editor of editors) (byCard[editor.cardId] ??= []).push(editor);
     return byCard;
   }, [editors]);
+
+  /** Lookup userId → AssigneeOption para resolver avatares en cada TaskCard. */
+  const assigneesById = useMemo(() => {
+    const byId = new Map<string, AssigneeOption>();
+    for (const option of assigneeOptions) byId.set(option.userId, option);
+    return byId;
+  }, [assigneeOptions]);
+
+  /** Lookup labelId → BoardLabelOption para resolver chips/barras en cada TaskCard. */
+  const labelsById = useMemo(() => {
+    const byId = new Map<string, BoardLabelOption>();
+    for (const label of boardLabels) byId.set(label.id, label);
+    return byId;
+  }, [boardLabels]);
+
+  /**
+   * Crea una label en el board (`POST /boards/:boardId/labels`) y actualiza
+   * el catálogo en la página vía `onBoardLabelsChange`.
+   */
+  const handleCreateLabel = useCallback(
+    async (input: { name: string; color: string }) => {
+      const created = await createBoardLabel(boardId, input.name, input.color);
+      const option: BoardLabelOption = {
+        id: created.id,
+        name: created.name,
+        color: created.color,
+      };
+      onBoardLabelsChange?.([...boardLabels, option]);
+      return option;
+    },
+    [boardId, boardLabels, onBoardLabelsChange]
+  );
+
+  /**
+   * Edita una label (`PATCH /labels/:labelId`) y refresca el catálogo local.
+   */
+  const handleUpdateLabel = useCallback(
+    async (labelId: string, input: { name?: string; color?: string }) => {
+      const updated = await updateBoardLabel(labelId, input);
+      const option: BoardLabelOption = {
+        id: updated.id,
+        name: updated.name,
+        color: updated.color,
+      };
+      onBoardLabelsChange?.(
+        boardLabels.map((label) => (label.id === labelId ? option : label))
+      );
+      return option;
+    },
+    [boardLabels, onBoardLabelsChange]
+  );
+
+  /**
+   * Borra una label del board (`DELETE /labels/:labelId`).
+   * El servidor la quita de todas las cards; aquí se limpia el catálogo y
+   * los `labelIds` de las columnas (sin eventos WS). El draft del modal se
+   * limpia en `TaskLabelsField` vía `onChange` para no resetear el formulario.
+   */
+  const handleDeleteLabel = useCallback(
+    async (labelId: string) => {
+      await deleteBoardLabel(labelId);
+      onBoardLabelsChange?.(boardLabels.filter((label) => label.id !== labelId));
+      setColumns((current) =>
+        current.map((column) => ({
+          ...column,
+          tasks: column.tasks.map((task) => ({
+            ...task,
+            labelIds: task.labelIds?.filter((id) => id !== labelId),
+          })),
+        }))
+      );
+    },
+    [boardLabels, onBoardLabelsChange, setColumns]
+  );
 
   // Acciones de interacción del tablero (create list/card ya van al API).
   const {
@@ -162,6 +256,8 @@ export default function KanbanBoard({
             canMoveLeft={orderIndex > 0}
             canMoveRight={orderIndex >= 0 && orderIndex < columns.length - 1}
             editorsByCard={editorsByCard}
+            assigneesById={assigneesById}
+            labelsById={labelsById}
             onAddTask={handleAddTask}
             onTaskClick={handleTaskClick}
             onDuplicateTask={handleDuplicateTask}
@@ -192,6 +288,11 @@ export default function KanbanBoard({
           columns={columns}
           canWrite={canWrite}
           otherEditors={editorsByCard[selectedTask.id]}
+          assigneeOptions={assigneeOptions}
+          boardLabels={boardLabels}
+          onCreateLabel={handleCreateLabel}
+          onUpdateLabel={handleUpdateLabel}
+          onDeleteLabel={handleDeleteLabel}
           onClose={() => setSelectedTask(null)}
           onSave={handleSaveTask}
           onDelete={handleDeleteTask}

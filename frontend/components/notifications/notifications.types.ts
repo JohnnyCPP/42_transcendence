@@ -1,23 +1,46 @@
 /**
  * Tipos del dominio notificaciones (UI + shapes del API).
  *
- * Contrato BE (Johnny / WEB-NOTIF):
- * - `GET /notifications` → lista del usuario de sesión
- * - `GET /notifications/unread-count` → número sin leer
- * - `POST /notifications/:id/read` → marca una como leída
- * - `POST /notifications/read-all` → marca todas como leídas
- * - `DELETE /notifications/:id` → soft-delete (fuera de v1 FE)
- *
- * El shape exacto del ítem aún puede ajustarse; los mappers toleran
- * campos opcionales (`title`/`message`/`body`, `resource`/`link`).
+ * Contrato BE (WEB-NOTIF):
+ * - `GET /notifications` → `{ items, nextCursor }`
+ * - `GET /notifications/unread-count` → `{ count }`
+ * - `POST /notifications/:id/read` → `{ ok: true }`
+ * - `POST /notifications/read-all` → `{ count }`
+ * - `DELETE /notifications/:id` → soft-delete
+ * - WS `notification:new` con el mismo shape de ítem (ISO dates; FE aún no escucha)
  */
 
-/** Tipo de evento (extensible; el BE puede añadir valores). */
-export type NotificationType = string;
+/** Tipos de evento que emite el BE hoy. */
+export const NOTIFICATION_TYPES = {
+  CARD_ASSIGNED: 'card_assigned',
+  CARD_UNASSIGNED: 'card_unassigned',
+  COMMENT_ADDED: 'comment_added',
+  CARD_MOVED: 'card_moved',
+  CARD_DUE_DATE_CHANGED: 'card_due_date_changed',
+  CARD_DELETED: 'card_deleted',
+  ORG_MEMBER_ADDED: 'org_member_added',
+  ORG_MEMBER_REMOVED: 'org_member_removed',
+  ORG_ROLE_CHANGED: 'org_role_changed',
+  BOARD_MEMBER_ADDED: 'board_member_added',
+  BOARD_MEMBER_REMOVED: 'board_member_removed',
+  BOARD_INVITATION: 'board_invitation',
+  ORG_INVITATION: 'org_invitation',
+} as const;
+
+export type NotificationType =
+  | (typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES]
+  | string;
+
+export type NotificationEntityType =
+  | 'card'
+  | 'board'
+  | 'organization'
+  | 'user'
+  | string;
 
 /** Recurso relacionado para deep-link (ruta, no modal). */
 export type NotificationResource = {
-  kind: string;
+  kind: NotificationEntityType;
   id: string;
   boardId?: string | null;
 };
@@ -35,22 +58,19 @@ export type AppNotification = {
   href: string | null;
 };
 
-/** Shape crudo tolerante del API (se afinará con el BE). */
+/**
+ * Ítem crudo del API / WS (`notification:new`).
+ *
+ * Las fechas llegan como ISO string en JSON (y en el mensaje WS).
+ */
 export type ApiNotification = {
   id: string;
-  type?: string;
-  title?: string | null;
-  message?: string | null;
-  body?: string | null;
-  createdAt: string;
+  userId?: string;
+  actorId?: string | null;
+  type: string;
+  entityType: string;
+  entityId: string;
+  payload?: Record<string, unknown> | null;
   readAt?: string | null;
-  isRead?: boolean;
-  resource?: {
-    kind?: string;
-    type?: string;
-    id?: string;
-    boardId?: string | null;
-  } | null;
-  link?: string | null;
-  href?: string | null;
+  createdAt: string;
 };

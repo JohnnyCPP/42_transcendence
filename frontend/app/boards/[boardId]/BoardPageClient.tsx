@@ -4,12 +4,21 @@ import { useState, useEffect } from 'react';
 import BoardHeader from '@/components/board/boardHeader';
 import KanbanBoard from '@/components/board/kanbanBoard/KanbanBoard';
 import BoardPresence, { type BoardPresenceState } from '@/components/board/boardPresence/BoardPresence';
-import { getBoard, getBoardColumns } from '@/components/board/boardApi';
+import {
+  getBoard,
+  getBoardColumns,
+  listBoardLabels,
+} from '@/components/board/boardApi';
+import type {
+  AssigneeOption,
+  BoardLabelOption,
+} from '@/components/board/boardCollab.types';
 import { EmptyState } from '@/components/ui';
 import { BoardColumn, BoardFilters, TaskPriority } from '@/types/board';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireActiveOrg } from '@/components/org';
+import type { OrganizationMemberRow } from '@/components/org/useOrganizationMembers';
 import { apiFetch } from '@/lib/apiClient';
 import { useRoles, type BoardAccess } from '@/lib/useRoles';
 
@@ -21,7 +30,10 @@ const initialBoardFilters: BoardFilters = {
  * Vista de un tablero Kanban por `boardId`.
  *
  * - Exige org/workspace activo (`RequireActiveOrg`).
- * - Carga en paralelo `getBoard` (título) + `getBoardColumns` (lists/cards).
+ * - Fase 1: `getBoard` + `getBoardColumns` + access (en paralelo).
+ * - Fase 2: members de la org + labels del board (CARD-4; necesita
+ *   `organizationId` del board).
+ * - Pasa `assigneeOptions` / `boardLabels` a `KanbanBoard`.
  * - Loading/error con `EmptyState` (mismo patrón que dashboard y `/boards`).
  */
 export default function BoardPageClient({ boardId }: { boardId: string }) {
@@ -29,7 +41,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   const { canWriteBoard } = useRoles(access);
   const [searchQuery, setSearchQuery] = useState('');
   const [boardFilters, setBoardFilters] = useState<BoardFilters>(initialBoardFilters);
-
+  const [assigneeOptions, setAssigneeOptions] = useState<AssigneeOption[]>([]);
+  const [boardLabels, setBoardLabels] = useState<BoardLabelOption[]>([]);
   const [boardColumns, setBoardColumns] = useState<BoardColumn[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,17 +59,44 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
       setError(null);
       setAccess(null);
       setPresence(null);
+      setAssigneeOptions([]);
+      setBoardLabels([]);
 
       try {
+        // Fase 1: board (trae organizationId), columnas y permisos.
         const [board, columns, permissions] = await Promise.all([
           getBoard(boardId),
           getBoardColumns(boardId),
           apiFetch<{ access: BoardAccess }>(`/boards/${boardId}/access`),
         ]);
+
+        // Fase 2: members de la org + labels del board (CARD-4).
+        const [membersResult, labels] = await Promise.all([
+          apiFetch<{ members: OrganizationMemberRow[] }>(
+            `/organizations/${board.organizationId}/members`
+          ),
+          listBoardLabels(boardId),
+        ]);
+
         if (!cancelled) {
           setBoardTitle(board.name);
           setBoardColumns(columns);
           setAccess(permissions.access);
+          setAssigneeOptions(
+            membersResult.members.map((member) => ({
+              userId: member.userId,
+              username: member.user?.username ?? member.userId,
+              displayName: member.user?.displayName ?? null,
+              avatarUrl: null,
+            }))
+          );
+          setBoardLabels(
+            labels.map((label) => ({
+              id: label.id,
+              name: label.name,
+              color: label.color,
+            }))
+          );
         }
       } catch (err) {
         if (!cancelled) {
@@ -65,6 +105,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
           );
           setBoardTitle(null);
           setBoardColumns([]);
+          setAssigneeOptions([]);
+          setBoardLabels([]);
         }
       } finally {
         if (!cancelled) {
@@ -127,6 +169,9 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
                 initialColumns={boardColumns}
                 searchQuery={searchQuery}
                 filters={boardFilters}
+                assigneeOptions={assigneeOptions}
+                boardLabels={boardLabels}
+                onBoardLabelsChange={setBoardLabels}
                 onPresenceChange={setPresence}
               />
             )}

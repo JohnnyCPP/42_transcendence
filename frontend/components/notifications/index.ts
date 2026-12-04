@@ -2,7 +2,7 @@
  * Dominio notificaciones (WEB-NOTIF).
  *
  * Rutas: campana del header + `/notifications`.
- * Datos: `notificationsApi` → contrato Johnny (list / unread / read / read-all).
+ * Datos: `notificationsApi` → `{ items }` + mapper `type`/`payload`.
  */
 
 export { NotificationsPage } from './NotificationsPage';

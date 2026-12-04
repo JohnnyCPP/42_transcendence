@@ -11,7 +11,7 @@ No forma parte del entregable funcional; sirve para onboarding, handoff y defens
 
 - El usuario abre el navegador → ve pantallas (login, dashboard, tablero…).
 - Auth, workspaces (orgs + miembros), boards, **kanban (lists/cards/priority)**, 2FA, perfil (UI) y RBAC hablan con el **backend** (o dejan contrato listo si el endpoint aún falta).
-- Sin mocks de producto: lo que se muestra está cableado al API. Notificaciones: UI lista (`/notifications` + campana); cliente listo al contrato WEB-NOTIF (BE pendiente de merge).
+- Sin mocks de producto: lo que se muestra está cableado al API. Notificaciones: UI (`/notifications` + campana) contra WEB-NOTIF en main (`items` + mapper por `type`/`payload`).
 
 En una frase: **Next.js pinta la UI; el backend guarda usuarios, sesión, workspaces, boards, listas, cards y seguridad de cuenta.**
 
@@ -201,11 +201,13 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 - `LegalLinks.tsx` / `LegalDocumentLayout.tsx` — Privacy y Terms.
 
 ### `notifications/` — WEB-NOTIF
-- `notificationsApi.ts` — `GET /notifications`, `GET /notifications/unread-count`, `POST …/:id/read`, `POST …/read-all` (sin soft-delete en v1).
-- `useNotifications.ts` — lista + badge; marcar una / todas (optimista).
+- `notificationsApi.ts` — `GET /notifications` → `{ items, nextCursor }`, unread-count, mark one/all, soft-delete `DELETE`.
+- `notifications.utils.ts` — `mapApiNotification` deriva título/body/href desde `type` + `payload` + `entityType`/`entityId`.
+- `useNotifications.ts` — lista paginada + badge; mark/delete optimistas; `loadMore` con cursor.
 - `NotificationsPanel.tsx` + `NotificationButton` (header) — bocadillo con recientes + “Todas las notificaciones”.
-- `NotificationsPage.tsx` — `/notifications`.
-- Deep-link v1: navega a board/people/workspace según `resource`/`link` (sin abrir modal de card).
+- `NotificationsPage.tsx` — `/notifications` con “Cargar más” y eliminar.
+- Deep-link v1: card→`/boards/:boardId` (si el payload trae `boardId`), board→`/boards/:id`, org→`/workspace` (sin abrir modal de card).
+- Live `notification:new` por WS: aún no cableado en FE (badge se refresca al montar / abrir panel).
 
 ### `org/` — organization (= workspace en UI)
 - `OrgProvider.tsx` + `useOrg.ts` — `GET/POST/PATCH/DELETE /organizations`; org activa en `localStorage`.
@@ -330,8 +332,7 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 Cableado: `GET /users/search`, `GET /users/:id/profile`, friends + incoming/outgoing, accept/decline/remove.
 Presencia live de amigos (WS `subscribe:friends`): fuera de este FE (`online` llega en `GET /friends`).
 
-**Notificaciones (WEB-NOTIF):** UI campana + `/notifications`; cliente `components/notifications/notificationsApi.ts`.
-Contrato FE listo; falta BE en main y afinar mapper al shape JSON final.
+**Notificaciones (WEB-NOTIF):** UI campana + `/notifications`; cliente `components/notifications/notificationsApi.ts` alineado a `{ items }` + mapper `type`/`payload`.
 
 Registro: `username`, `email` y `password` obligatorios. Login: `email` y `password`. **Sin JWT en localStorage.**
 Kanban: `components/board/boardApi.ts` + mappers; handlers en `useKanbanHandlers`.
@@ -394,7 +395,7 @@ Auth login/signup: contenedor + vista + formulario.
 
 ### C) Mock → real por etapas
 Auth, orgs/workspace (incl. miembros), boards, lists/cards (con **priority**), 2FA y RBAC de board ya van al API.  
-Sin mocks residuales de producto. Notificaciones: UI lista; cableado al contrato WEB-NOTIF (BE pendiente).
+Sin mocks residuales de producto. Notificaciones: UI + cliente alineados al contrato WEB-NOTIF en main.
 
 ### D) Layout compuesto
 `AppShell` + `header/` + `sidebar/`.
@@ -453,16 +454,16 @@ No hay librerías extra de clases: solo el helper `cx`.
 
 - Perfil propio: UI `/profile` + `GET/PATCH /users/me` (`displayName`, `bio` y `email`) + avatar.
 - People / friends: `/people` + perfil público; search, friends, incoming/outgoing, mutaciones.
-- Notificaciones: UI campana + `/notifications` contra contrato Johnny (list / unread-count / read / read-all).
+- Notificaciones: UI campana + `/notifications` (list `{ items, nextCursor }` / unread-count / read / read-all / soft-delete) con mapper por `type`/`payload`.
 
 ### Funcional limitado / en espera
 - Privacy, Terms, 404 (estáticos OK)
 - Share board: copiar URL
 - Contador de recovery codes restantes: **no** en settings (opcional)
-- Notificaciones: espera BE WEB-NOTIF en main (FE ya consume las rutas acordadas)
+- Notificaciones: badge live vía WS `notification:new` (hoy solo refresh REST)
 
 ### Pendiente de cablear / decidir
-- Ajustar mapper de notificaciones al JSON final del BE + smoke test
+- Escuchar `notification:new` en el header para bump del badge sin abrir el panel
 - Presencia WS de amigos (otro owner)
 - Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)

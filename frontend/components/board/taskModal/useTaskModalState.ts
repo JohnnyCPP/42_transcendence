@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { TaskItem, TaskPriority } from '@/types/board';
 
+/** Draft editable del modal (incluye assignees/labels CARD-4). */
 interface TaskFormState {
   title: string;
   description: string;
   priority: TaskPriority;
   dueDate: string;
   columnId: string;
+  assigneeIds: string[];
+  labelIds: string[];
 }
 
 interface UseTaskModalStateReturn {
@@ -19,6 +22,8 @@ interface UseTaskModalStateReturn {
     setPriority: (value: TaskPriority) => void;
     setDueDate: (value: string) => void;
     setColumnId: (value: string) => void;
+    setAssigneeIds: (value: string[]) => void;
+    setLabelIds: (value: string[]) => void;
   };
 }
 
@@ -29,11 +34,16 @@ function createTaskFormState(task: TaskItem, currentColumnId: string): TaskFormS
     priority: task.priority || 'Medium',
     dueDate: task.dueDate || '',
     columnId: currentColumnId,
+    assigneeIds: task.assigneeIds ?? [],
+    labelIds: task.labelIds ?? [],
   };
 }
 
 /**
  * Estado del formulario del modal de tarea (campos persistidos en el API).
+ *
+ * Inicializa `assigneeIds` / `labelIds` desde la `TaskItem` y los expone
+ * con setters para el panel de propiedades (CARD-4).
  */
 export function useTaskModalState(
   task: TaskItem,
@@ -67,6 +77,14 @@ export function useTaskModalState(
     setFormData((prev) => ({ ...prev, columnId: value }));
   }, []);
 
+  const setAssigneeIds = useCallback((value: string[]) => {
+    setFormData((prev) => ({ ...prev, assigneeIds: value }));
+  }, []);
+
+  const setLabelIds = useCallback((value: string[]) => {
+    setFormData((prev) => ({ ...prev, labelIds: value }));
+  }, []);
+
   return {
     formData,
     updateField: {
@@ -75,6 +93,8 @@ export function useTaskModalState(
       setPriority,
       setDueDate,
       setColumnId,
+      setAssigneeIds,
+      setLabelIds,
     },
   };
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { Icon } from '@/components/ui';
 import type { AppNotification } from './notifications.types';
 import {
   formatNotificationTime,
@@ -10,6 +11,8 @@ import {
 type NotificationListItemProps = {
   notification: AppNotification;
   onActivate: (notification: AppNotification) => void;
+  /** Soft-delete; si falta, no se muestra el botón. */
+  onDelete?: (notification: AppNotification) => void;
 };
 
 /**
@@ -18,6 +21,7 @@ type NotificationListItemProps = {
 export function NotificationListItem({
   notification,
   onActivate,
+  onDelete,
 }: NotificationListItemProps) {
   const isUnread = !notification.readAt;
   const meta = getNotificationTypeLabel(notification.type);
@@ -47,29 +51,51 @@ export function NotificationListItem({
     </>
   );
 
-  const className = `flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-container ${
+  const rowClassName = `flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-container ${
     isUnread ? 'bg-primary/5' : ''
   }`;
 
+  const deleteButton = onDelete ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onDelete(notification);
+      }}
+      className="mr-2 shrink-0 self-center rounded p-1.5 text-outline transition-colors hover:bg-surface-container-high hover:text-error"
+      aria-label="Eliminar notificación"
+      title="Eliminar"
+    >
+      <Icon name="delete" size="sm" />
+    </button>
+  ) : null;
+
   if (notification.href) {
     return (
-      <Link
-        href={notification.href}
-        className={className}
-        onClick={() => onActivate(notification)}
-      >
-        {content}
-      </Link>
+      <div className="flex items-stretch">
+        <Link
+          href={notification.href}
+          className={rowClassName}
+          onClick={() => onActivate(notification)}
+        >
+          {content}
+        </Link>
+        {deleteButton}
+      </div>
     );
   }
 
   return (
-    <button
-      type="button"
-      className={className}
-      onClick={() => onActivate(notification)}
-    >
-      {content}
-    </button>
+    <div className="flex items-stretch">
+      <button
+        type="button"
+        className={rowClassName}
+        onClick={() => onActivate(notification)}
+      >
+        {content}
+      </button>
+      {deleteButton}
+    </div>
   );
 }
