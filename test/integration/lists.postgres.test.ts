@@ -21,7 +21,7 @@ describe('list positions with archived lists in PostgreSQL', () => {
   beforeAll(async () => {
     app = await buildApp();
     await app.ready();
-    const user = await app.inject({ method: 'POST', url: '/api/v1/register', payload: { username: 'lists-owner', password: 'local test password 123' } });
+    const user = await app.inject({ method: 'POST', url: '/api/v1/register', payload: { username: 'lists-owner', email: 'lists-owner@example.com', password: 'Local test password 123' } });
     expect(user.statusCode, user.body).toBe(200);
     userId = user.json().user.id;
     cookie = user.headers['set-cookie']!.toString().split(';')[0];

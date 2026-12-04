@@ -10,7 +10,7 @@ if (!process.env.DATABASE_URL?.match(/^postgresql:\/\/local_2fa:local_2fa_only@1
 const { buildApp } = await import('../../src/app.js');
 const { SecretBox } = await import('../../src/shared/crypto/encryption.js');
 const secret = 'JBSWY3DPEHPK3PXP'; // Public test fixture, never a real account secret.
-const password = 'local test password 123';
+const password = 'Local test password 123';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const codeAt = epoch => { const generator = authenticator.clone(); generator.options = { epoch, step: 30 }; return generator.generate(secret); };
 // Avoid codes valid in the previous, current or next TOTP time step.
@@ -29,7 +29,7 @@ describe('2FA lifecycle over HTTP with PostgreSQL', () => {
   afterAll(async () => { await app.close(); await prisma.$disconnect(); });
   const call = (method, url, payload, cookie) => app.inject({ method, url, ...(payload ? { payload } : {}), ...(cookie ? { headers: { cookie } } : {}) });
   const register = async username => {
-    const response = await call('POST', '/api/v1/register', { username, password });
+    const response = await call('POST', '/api/v1/register', { username, email: `${username}@example.com`, password });
     expect(response.statusCode, response.body).toBe(200);
     return { userId: response.json().user.id, cookie: response.headers['set-cookie'].split(';')[0] };
   };
@@ -40,7 +40,7 @@ describe('2FA lifecycle over HTTP with PostgreSQL', () => {
     await prisma.twoFactorTotp.update({ where: { userId: account.userId }, data: { secretEncrypted: new SecretBox(process.env.TOTP_ENCRYPTION_KEY_BASE64).encrypt(secret) } });
   };
   const login = async () => {
-    const response = await call('POST', '/api/v1/login', { username: 'lifecycle-user', password });
+    const response = await call('POST', '/api/v1/login', { email: 'lifecycle-user@example.com', password });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().status).toBe('requires_2fa');
     expect(response.headers['set-cookie']).toBe(undefined);
@@ -123,7 +123,7 @@ describe('2FA lifecycle over HTTP with PostgreSQL', () => {
     const response = await call('DELETE', '/api/v1/two-factor', null, account.cookie);
     expect(response.statusCode, response.body).toBe(200);
     expect((await call('GET', '/api/v1/me', null, account.cookie)).statusCode).toBe(200);
-    const next = await call('POST', '/api/v1/login', { username: 'lifecycle-user', password });
+    const next = await call('POST', '/api/v1/login', { email: 'lifecycle-user@example.com', password });
     expect(next.statusCode, next.body).toBe(200);
     expect(next.json().status).toBe('authenticated');
     expect(next.headers['set-cookie']).toBeTruthy();

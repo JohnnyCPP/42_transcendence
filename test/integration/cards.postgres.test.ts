@@ -27,7 +27,7 @@ describe("card positions under concurrency with PostgreSQL", () => {
 	beforeAll(async () => {
 		app = await buildApp();
 		await app.ready();
-		const	registered = await app.inject({ method: "POST", url: "/api/v1/register", payload: { username: "cards-owner", password: "local test password 123" } });
+		const	registered = await app.inject({ method: "POST", url: "/api/v1/register", payload: { username: "cards-owner", email: "cards-owner@example.com", password: "Local test password 123" } });
 		expect(registered.statusCode, registered.body).toBe(200);
 		cookie = registered.headers["set-cookie"]!.toString().split(";")[0];
 		const	org = await call("POST", "/organizations", { name: "Cards org" });

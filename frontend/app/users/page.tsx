@@ -47,7 +47,7 @@ export default function UsersPage() {
           <td className="py-3">{item.displayName || item.username}</td><td>{item.email || '—'}</td><td>{item.role}</td><td>{item.status}</td><td>
             {canManageUsers && <div className="flex gap-2">
               <button onClick={() => { const value = window.prompt('Nombre visible', item.displayName ?? ''); if (value?.trim()) void update(item.id, { displayName: value }); }}>Editar nombre</button>
-              <button onClick={() => { const value = window.prompt('Correo electrónico', item.email ?? ''); if (value !== null) void update(item.id, { email: value.trim() || null }); }}>Editar correo</button>
+              <button onClick={() => { const value = window.prompt('Correo electrónico', item.email ?? ''); if (value?.trim()) void update(item.id, { email: value.trim() }); }}>Editar correo</button>
               {item.id !== user?.id && <><button onClick={() => { const value = window.prompt('Rol: user, moderator o admin', item.role); if (value && ['user', 'moderator', 'admin'].includes(value)) void update(item.id, { role: value }); }}>Cambiar rol</button>
               <button onClick={() => void update(item.id, { status: item.status === 'active' ? 'disabled' : 'active' })}>{item.status === 'active' ? 'Desactivar' : 'Activar'}</button>
               <button onClick={() => void remove(item)}>Eliminar</button></>}

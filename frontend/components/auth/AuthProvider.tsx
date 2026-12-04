@@ -58,9 +58,9 @@ function mapBackendUser(user: BackendUser): AuthUser {
  * que la UI usa para login, registro y cierre de sesión.
  */
 type AuthContextValue = AuthState & {
-  login: (username: string, password: string) => Promise<LoginResponses>;
+  login: (email: string, password: string) => Promise<LoginResponses>;
   logout: () => Promise<void>;
-  signup: (username: string, password: string, email?: string) => Promise<void>;
+  signup: (username: string, password: string, email: string) => Promise<void>;
   refreshToken: () => Promise<void>;
   complete2fa: (challengeToken: string, code: string, method: 'totp' | 'recovery_code') => Promise<LoginResponses>;
   clearError: () => void;
@@ -132,19 +132,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Login principal por `username + password`.
+   * Acceso por correo y contraseña.
    *
    * En éxito, el backend crea la cookie HttpOnly y devolvemos
    * el usuario mapeado al estado de la UI.
    */
   const login = useCallback(
-    async (username: string, password: string): Promise<LoginResponses> => {
+    async (email: string, password: string): Promise<LoginResponses> => {
       setAuthState((prev) => ({ ...prev, isLoading: true, error: null }));
 
     try {
       const data = await apiFetch<LoginApiResponse>('/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ email, password }),
       });
 
       if (data.status === 'requires_2fa') {
@@ -243,7 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * Crea la cuenta y, si el backend lo permite, deja la sesión autenticada.
    */
   const signup = useCallback(
-    async (username: string, password: string, email?: string) => {
+    async (username: string, password: string, email: string) => {
       setAuthState((prev) => ({ ...prev, isLoading: true, error: null }));
 
       try {
@@ -251,7 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           method: 'POST',
           body: JSON.stringify({
             username,
-            email: email || undefined,
+            email,
             password,
           }),
         });

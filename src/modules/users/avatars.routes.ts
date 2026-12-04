@@ -115,7 +115,6 @@ export async function registerAvatarRoutes(
 					tags: deleteAvatarDocs.tags,
 					summary: deleteAvatarDocs.summary,
 					description: deleteAvatarDocs.description,
-					response: deleteAvatarDocs.response,
 					security: []
 			}
   }, async (request, reply) => {
@@ -132,8 +131,7 @@ export async function registerAvatarRoutes(
 					tags: getAvatarDocs.tags,
 					summary: getAvatarDocs.summary,
 					description: getAvatarDocs.description,
-					querystring: getAvatarDocs.querystring,
-					response: getAvatarDocs.response,
+					params: getAvatarDocs.params,
 					security: []
 			}
   }, async (request, reply) => {

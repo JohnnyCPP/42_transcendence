@@ -4,19 +4,15 @@ export	const	getAvatarDocs = {
 
 	tags: ["Avatars"],
 
-	summary: "Get avatar of the current user",
+	summary: "Get an avatar image",
 
 	description:
-		"Returns the avatar of the current user.",
+		"Returns an avatar image by filename.",
 
-	querystring: z.object({
+	params: z.object({
 		filename: z.string().min(1)
 			.describe("The filename to look for.")
-	}),
-
-	response: {
-		200: z.object().describe("The avatar of the current user.")
-	}
+	})
 } as const;
 
 export	const	replaceAvatarDocs = {
@@ -29,7 +25,7 @@ export	const	replaceAvatarDocs = {
 		"Accepts a file and changes the avatar of the current user.",
 
 	response: {
-		201: z.string().describe("The avatar url.")
+		201: z.object({ avatarUrl: z.string() }).describe("The new avatar URL.")
 	}
 } as const;
 
@@ -40,9 +36,5 @@ export	const	deleteAvatarDocs = {
 	summary: "Delete avatar of the current user",
 
 	description:
-		"Deletes the avatar of the current user.",
-
-	response: {
-		204: z.object().describe("The avatar was deleted.")	
-	}
+		"Deletes the avatar of the current user."
 } as const;

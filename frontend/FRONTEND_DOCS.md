@@ -333,7 +333,7 @@ Presencia live de amigos (WS `subscribe:friends`): fuera de este FE (`online` ll
 **Notificaciones (WEB-NOTIF):** UI campana + `/notifications`; cliente `components/notifications/notificationsApi.ts`.
 Contrato FE listo; falta BE en main y afinar mapper al shape JSON final.
 
-Body auth: `username` + `password` (+ `email` opcional en register). **Sin JWT en localStorage.**  
+Registro: `username`, `email` y `password` obligatorios. Login: `email` y `password`. **Sin JWT en localStorage.**
 Kanban: `components/board/boardApi.ts` + mappers; handlers en `useKanbanHandlers`.
 
 ---
@@ -467,7 +467,6 @@ No hay librerías extra de clases: solo el helper `cx`.
 - Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)
 - Tests de auth / utils kanban
-- Login por email (requiere cambio BE; hoy es username)
 - Miembros / roles de board (`PUT`/`DELETE` + eventual `GET`)
 
 ---

@@ -36,7 +36,7 @@ export function SignupPageForm({
         name="email"
         type="email"
         value={email}
-        placeholder="tu@empresa.com (opcional)"
+        placeholder="tu@empresa.com"
         onChange={setEmail}
       />
 
@@ -45,7 +45,7 @@ export function SignupPageForm({
         name="password"
         type="password"
         value={password}
-        placeholder="Crea una contraseña (mínimo 12 caracteres)"
+        placeholder="Contraseña: 8–128 caracteres, una mayúscula y un número"
         onChange={setPassword}
       />
 

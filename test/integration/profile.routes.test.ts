@@ -42,7 +42,7 @@ it('edits only the current profile and requires recent reauthentication for emai
   onTestFinished(() => app.close());
   const password = 'LocalProfileTest123!';
   const registration = await app.inject({
-    method: 'POST', url: '/api/v1/register', payload: { username: 'profile-user', password }
+    method: 'POST', url: '/api/v1/register', payload: { username: 'profile-user', email: 'profile@example.com', password }
   });
   expect(registration.statusCode, registration.body).toBe(200);
   const cookie = registration.headers['set-cookie']!.toString().split(';')[0];
@@ -54,7 +54,7 @@ it('edits only the current profile and requires recent reauthentication for emai
 
   expect((await app.inject({ method: 'GET', url: '/api/v1/users/me' })).statusCode).toBe(401);
   expect((await app.inject({ method: 'PATCH', url: '/api/v1/users/me', payload: { bio: 'Hello' } })).statusCode).toBe(401);
-  expect((await call('GET', profileUrl)).json().user).toMatchObject({ id: userId, email: null, bio: null, avatarUrl: null });
+  expect((await call('GET', profileUrl)).json().user).toMatchObject({ id: userId, email: 'profile@example.com', bio: null, avatarUrl: null });
   for (const invalid of [{}, { role: 'admin' }, { status: 'disabled' }, { username: 'new-name' },
     { avatarUrl: '/avatar.png' }, { bio: 'x'.repeat(501) }, { displayName: '' }, { email: 'invalid' }]) {
     expect((await call('PATCH', profileUrl, invalid)).statusCode).toBe(400);
@@ -73,6 +73,7 @@ it('edits only the current profile and requires recent reauthentication for emai
   const updated = await call('PATCH', profileUrl, { email: 'New@example.com' });
   expect(updated.statusCode, updated.body).toBe(200);
   expect(updated.json().user).toMatchObject({ email: 'new@example.com', bio: 'A short bio' });
-  expect((await call('PATCH', profileUrl, { email: null, bio: null })).statusCode).toBe(200);
-  expect((await call('GET', profileUrl)).json().user).toMatchObject({ email: null, bio: null, displayName: 'New name' });
+  expect((await call('PATCH', profileUrl, { email: null })).statusCode).toBe(400);
+  expect((await call('PATCH', profileUrl, { bio: null })).statusCode).toBe(200);
+  expect((await call('GET', profileUrl)).json().user).toMatchObject({ email: 'new@example.com', bio: null, displayName: 'New name' });
 });

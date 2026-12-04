@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { changePassword } from '@/lib/securityApi';
+import { passwordPolicyError } from '@/lib/passwordPolicy';
 
 /**
  * Estado y submit de cambio de contraseña (`POST /change-password`).
@@ -17,8 +18,9 @@ export function usePasswordForm() {
       setError(null);
       setSuccess(null);
 
-      if (newPassword.length < 12) {
-        setError('La nueva contraseña debe tener al menos 12 caracteres');
+      const passwordError = passwordPolicyError(newPassword);
+      if (passwordError) {
+        setError(passwordError);
         return;
       }
       if (newPassword !== confirmPassword) {

@@ -29,7 +29,7 @@ describe("concurrent edits by two users with PostgreSQL", () => {
 	const	call = (cookie: string, method: Method, url: string, payload?: object) =>
 		app.inject({ method, url: `/api/v1${url}`, headers: { cookie }, ...(payload ? { payload } : {}) });
 	const	register = async (username: string) => {
-		const	response = await app.inject({ method: "POST", url: "/api/v1/register", payload: { username, password: "local test password 123" } });
+		const	response = await app.inject({ method: "POST", url: "/api/v1/register", payload: { username, email: `${username}@example.com`, password: "Local test password 123" } });
 
 		expect(response.statusCode, response.body).toBe(200);
 		return { id: response.json().user.id as string, cookie: response.headers["set-cookie"]!.toString().split(";")[0] };

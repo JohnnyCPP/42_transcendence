@@ -25,7 +25,7 @@ export function PasswordSection() {
           value={form.newPassword}
           disabled={form.isLoading}
           onChange={form.setNewPassword}
-          placeholder="Mínimo 12 caracteres"
+          placeholder="8–128 caracteres, una mayúscula y un número"
         />
         <TextInput
           id="confirm-password"

@@ -7,14 +7,9 @@
  * - Componentes que consumen el estado de sesión
  */
 
-// export interface LoginCredentials {
-//   email: string;
-//   password: string;
-// }
-
 export interface LoginCredentials {
-  /** Identificador principal de acceso según contrato backend. */
-  username: string;
+  /** Correo electrónico de acceso. */
+  email: string;
   /** Contraseña en texto plano enviada al endpoint de autenticación. */
   password: string;
 }
