@@ -31,10 +31,13 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
 
-COPY --from=test /app/package.json ./
-COPY --from=test /app/node_modules ./node_modules
-COPY --from=test /app/dist ./dist
-COPY --from=test /app/prisma ./prisma
+# Todo a nombre de node, que es quien ejecuta: si el repo se clonó con
+# permisos restrictivos (umask 077), los ficheros llegan con modo 600 y,
+# siendo de root, node no podría leer package.json ni prisma/.
+COPY --from=test --chown=node:node /app/package.json ./
+COPY --from=test --chown=node:node /app/node_modules ./node_modules
+COPY --from=test --chown=node:node /app/dist ./dist
+COPY --from=test --chown=node:node /app/prisma ./prisma
 
 RUN mkdir -p /app/uploads/avatars && chown -R node:node /app/uploads
 USER node

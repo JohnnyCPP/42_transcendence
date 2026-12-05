@@ -5,6 +5,7 @@ import { EmptyState, Icon, buttonClassName, uiStyles } from '@/components/ui';
 import type { PublicUser } from './people.types';
 import { UserAvatar } from './UserAvatar';
 import { getPublicDisplayName } from './people.utils';
+import { useFriendPresence } from './FriendPresenceProvider';
 
 type ProfileFriendsListProps = {
   friends: PublicUser[];
@@ -25,6 +26,8 @@ export function ProfileFriendsList({
   error = null,
   title = 'Amigos',
 }: ProfileFriendsListProps) {
+  const { resolveOnline } = useFriendPresence();
+
   return (
     <section className={`space-y-4 ${uiStyles.surfaceCard}`}>
       <div className="flex items-center justify-between gap-2">
@@ -56,6 +59,7 @@ export function ProfileFriendsList({
         <ul className="divide-y divide-outline-variant">
           {friends.map((friend) => {
             const displayName = getPublicDisplayName(friend);
+            const online = resolveOnline(friend.id, friend.online);
             return (
               <li
                 key={friend.id}
@@ -67,9 +71,9 @@ export function ProfileFriendsList({
                     <p className="truncate font-medium text-on-surface">
                       {displayName}
                     </p>
-                    {friend.online !== undefined && (
+                    {online !== undefined && (
                       <span className="text-xs text-on-surface-variant">
-                        {friend.online ? 'En línea' : 'Desconectado'}
+                        {online ? 'En línea' : 'Desconectado'}
                       </span>
                     )}
                   </div>

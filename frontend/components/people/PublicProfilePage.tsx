@@ -18,6 +18,7 @@ import { UserAvatar } from './UserAvatar';
 import { useProfileFriends } from './useProfileFriends';
 import { usePublicProfile } from './usePublicProfile';
 import { getPublicDisplayName } from './people.utils';
+import { useFriendPresence } from './FriendPresenceProvider';
 import type { PublicProfile } from './people.types';
 
 /** Etiquetas de UI para el rol del perfil público. */
@@ -50,6 +51,8 @@ export function PublicProfilePage() {
   const profile = usePublicProfile(userId);
   const friends = useProfileFriends(userId);
   const user = profile.profile;
+  const { resolveOnline } = useFriendPresence();
+  const online = user ? resolveOnline(user.id, user.online) : undefined;
 
   return (
     <ProtectedRoute>
@@ -110,9 +113,9 @@ export function PublicProfilePage() {
                     <p className="truncate text-sm text-on-surface-variant">
                       @{user.username}
                     </p>
-                    {user.online !== undefined && (
+                    {online !== undefined && (
                       <p className="text-xs text-on-surface-variant">
-                        {user.online ? 'En línea' : 'Desconectado'}
+                        {online ? 'En línea' : 'Desconectado'}
                       </p>
                     )}
                   </div>

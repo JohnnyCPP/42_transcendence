@@ -13,6 +13,7 @@ import {
   removeFriend,
   sendFriendRequest,
 } from './peopleApi';
+import { useFriendPresence } from './FriendPresenceProvider';
 
 /**
  * Carga perfil público + estado de amistad y acciones de `/people/:userId`.
@@ -24,6 +25,7 @@ import {
 export function usePublicProfile(userId: string) {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  const { resync: resyncPresence } = useFriendPresence();
   /** Optimista: true tras `handleAdd` hasta que el API confirme friends/outgoing. */
   const outgoingRef = useRef(false);
 
@@ -81,6 +83,7 @@ export function usePublicProfile(userId: string) {
       setError(null);
       try {
         await action();
+        resyncPresence();
         await load();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Acción no disponible');
@@ -88,7 +91,7 @@ export function usePublicProfile(userId: string) {
         setIsBusy(false);
       }
     },
-    [load]
+    [load, resyncPresence]
   );
 
   return {

@@ -6,6 +6,7 @@ import type { FriendshipStatus, PublicUser } from './people.types';
 import { FriendActionButtons } from './FriendActionButtons';
 import { UserAvatar } from './UserAvatar';
 import { getPublicDisplayName } from './people.utils';
+import { useFriendPresence } from './FriendPresenceProvider';
 
 type UserListItemProps = {
   user: PublicUser;
@@ -30,6 +31,7 @@ export function UserListItem({
   onReject,
 }: UserListItemProps) {
   const displayName = getPublicDisplayName(user);
+  const online = useFriendPresence().resolveOnline(user.id, user.online);
 
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
@@ -38,9 +40,9 @@ export function UserListItem({
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate font-medium text-on-surface">{displayName}</p>
-          {user.online !== undefined && (
+          {online !== undefined && (
             <span className="text-xs text-on-surface-variant">
-              {user.online ? 'En línea' : 'Desconectado'}
+              {online ? 'En línea' : 'Desconectado'}
             </span>
           )}
         </div>

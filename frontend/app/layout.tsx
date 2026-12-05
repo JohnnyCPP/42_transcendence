@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/components/auth';
+import { UserSocketProvider } from '@/lib/UserSocketProvider';
+import { FriendPresenceProvider } from '@/components/people/FriendPresenceProvider';
 import { OrgProvider } from '@/components/org';
 import { BoardsProvider } from '@/components/boards';
 
@@ -48,11 +50,15 @@ export default function RootLayout({
       {/* El body ocupa toda la altura y usa flex para el layout general. */}
       <body className="h-full bg-[#F4F5F7] text-on-surface font-sans antialiased overflow-hidden flex">
         <AuthProvider>
-          <OrgProvider>
-            <BoardsProvider>
-				{children}
-			</BoardsProvider>
-          </OrgProvider>
+          <UserSocketProvider>
+            <FriendPresenceProvider>
+              <OrgProvider>
+                <BoardsProvider>
+                  {children}
+                </BoardsProvider>
+              </OrgProvider>
+            </FriendPresenceProvider>
+          </UserSocketProvider>
         </AuthProvider>
       </body>
     </html>

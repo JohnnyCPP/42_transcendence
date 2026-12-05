@@ -21,6 +21,7 @@ import {
   sendFriendRequest,
 } from './peopleApi';
 import { resolveFriendshipStatus } from './people.utils';
+import { useFriendPresence } from './FriendPresenceProvider';
 
 /**
  * Estado de `/people`: búsqueda, amigos, solicitudes y acciones.
@@ -31,6 +32,7 @@ import { resolveFriendshipStatus } from './people.utils';
 export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  const { resync: resyncPresence } = useFriendPresence();
 
   const [tab, setTab] = useState<PeopleTab>(initialTab);
   const [query, setQuery] = useState('');
@@ -171,6 +173,8 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
     try {
       const users = await listFriends();
       setFriends(users);
+      // Foto nueva de presencia: puede haber amigos nuevos o que ya no lo son.
+      resyncPresence();
       for (const friend of users) {
         forgetOutgoing(friend.id);
       }
@@ -187,7 +191,7 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
     } finally {
       setIsLoading(false);
     }
-  }, [forgetOutgoing]);
+  }, [forgetOutgoing, resyncPresence]);
 
   /** Carga solicitudes entrantes y salientes desde el API. */
   const loadPending = useCallback(async () => {
@@ -235,6 +239,7 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
       setError(null);
       try {
         await action();
+        resyncPresence();
         if (tab === 'search') await loadSearch();
         if (tab === 'friends') await loadFriends();
         if (tab === 'pending') await loadPending();
@@ -245,7 +250,7 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
         setBusyUserId(null);
       }
     },
-    [tab, loadSearch, loadFriends, loadPending]
+    [tab, loadSearch, loadFriends, loadPending, resyncPresence]
   );
 
   /** Envía solicitud de amistad (trata `FRIEND_REQUEST_PENDING` como OK). */

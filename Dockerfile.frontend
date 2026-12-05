@@ -40,11 +40,14 @@ ENV NODE_ENV=production \
     HTTPS_CERT_PATH=/app/certs/cert.pem \
     HTTPS_KEY_PATH=/app/certs/key.pem
 
-COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/next.config.ts ./
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/server.mjs ./
+# Todo a nombre de node, que es quien ejecuta: si el repo se clonó con
+# permisos restrictivos (umask 077), los ficheros llegan con modo 600 y,
+# siendo de root, node no podría leerlos (EACCES en server.mjs).
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/package.json ./
+COPY --from=builder --chown=node:node /app/next.config.ts ./
+COPY --from=builder --chown=node:node /app/.next ./.next
+COPY --from=builder --chown=node:node /app/server.mjs ./
 COPY --from=builder --chown=node:node /app/certs ./certs
 
 USER node

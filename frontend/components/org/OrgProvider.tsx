@@ -15,7 +15,7 @@ import {
 } from './org.types';
 import { useAuth } from '../auth';
 import { apiFetch } from '@/lib/apiClient';
-import { useUserSocket, type UserSocketMessage } from '@/lib/useUserSocket';
+import { useUserSocketEvents } from '@/lib/UserSocketProvider';
 
 /**
  * Notificaciones que cambian a qué workspaces perteneces o con qué rol
@@ -201,17 +201,16 @@ export const OrgProvider = ({ children }: { children: ReactNode }) => {
   // Tiempo real: al entrar o salir de un workspace (o cambiar de rol), el
   // backend manda `notification:new` a este usuario y se recarga la lista.
   // En cada (re)conexión también, por si llegó algo mientras no había socket.
-  useUserSocket(isAuthenticated && !isAuthLoading, {
-    onReady: () => {
+  useUserSocketEvents((message) => {
+    if (message.type === 'ready') {
       void refreshOrganizations({ silent: true });
-    },
-    onMessage: (message: UserSocketMessage) => {
-      if (message.type !== 'notification:new') return;
-      const notification = message.notification as { type?: unknown } | undefined;
+      return;
+    }
+    if (message.type !== 'notification:new') return;
+    const notification = message.notification as { type?: unknown } | undefined;
 
-      if (typeof notification?.type === 'string' && ORGANIZATION_NOTIFICATION_TYPES.has(notification.type))
-        void refreshOrganizations({ silent: true });
-    },
+    if (typeof notification?.type === 'string' && ORGANIZATION_NOTIFICATION_TYPES.has(notification.type))
+      void refreshOrganizations({ silent: true });
   });
 
   useEffect(() => {

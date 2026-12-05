@@ -3,16 +3,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PublicUser } from './people.types';
 import { listUserFriends } from './peopleApi';
+import { useFriendPresence } from './FriendPresenceProvider';
 
 /**
  * Carga la lista de amigos de un perfil (`GET /users/:id/friends`).
  *
- * Sin WS: la presencia es la del response REST (puede venir oculta).
+ * La presencia viene del REST (puede venir oculta) y se mantiene al día por
+ * WebSocket con `FriendPresenceProvider`.
  */
 export function useProfileFriends(userId: string | undefined) {
   const [friends, setFriends] = useState<PublicUser[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { resync: resyncPresence } = useFriendPresence();
 
   const refresh = useCallback(async () => {
     if (!userId) {
@@ -26,6 +29,7 @@ export function useProfileFriends(userId: string | undefined) {
     try {
       const next = await listUserFriends(userId);
       setFriends(next);
+      resyncPresence();
     } catch (err) {
       setFriends([]);
       setError(
@@ -36,7 +40,7 @@ export function useProfileFriends(userId: string | undefined) {
     } finally {
       setIsLoading(false);
     }
-  }, [userId]);
+  }, [userId, resyncPresence]);
 
   useEffect(() => {
     void refresh();
