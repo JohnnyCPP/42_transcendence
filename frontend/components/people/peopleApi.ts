@@ -2,7 +2,7 @@
  * Cliente tipado people / friends (API real).
  *
  * Rutas: ver contrato en `people.types.ts`.
- * Presencia live de amigos (WS): fuera de este cableado REST.
+ * La presencia en directo se gestiona en FriendsRealtimeProvider.
  */
 
 import { apiFetch } from '@/lib/apiClient';
@@ -137,6 +137,7 @@ export async function acceptFriendRequest(requestId: string): Promise<void> {
   await apiFetch(`/friends/requests/${requestId}/accept`, {
     method: 'POST',
   });
+  window.dispatchEvent(new Event('taskflow:friends-changed'));
 }
 
 /** `POST /friends/requests/:id/decline` */
@@ -144,6 +145,7 @@ export async function rejectFriendRequest(requestId: string): Promise<void> {
   await apiFetch(`/friends/requests/${requestId}/decline`, {
     method: 'POST',
   });
+  window.dispatchEvent(new Event('taskflow:friends-changed'));
 }
 
 /** `DELETE /friends/:userId` */
@@ -151,6 +153,7 @@ export async function removeFriend(userId: string): Promise<void> {
   await apiFetch(`/friends/${userId}`, {
     method: 'DELETE',
   });
+  window.dispatchEvent(new Event('taskflow:friends-changed'));
 }
 
 /** Id de solicitud entrante cuyo `fromUserId` es `userId`, o `null`. */

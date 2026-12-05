@@ -6,11 +6,13 @@ import type { FriendPair, FriendsRepository, Friendship, RequestDirection } from
 export interface FriendsPresence {
   isOnline(userId: string): boolean;
   notifyFriendRequest(recipientId: string, requestId: string, senderId: string): void;
+  notifyFriendshipChanged(userId: string): void;
 }
 
 export const noopFriendsPresence: FriendsPresence = {
   isOnline: () => false,
   notifyFriendRequest: () => {},
+  notifyFriendshipChanged: () => {},
 };
 
 function orderedPair(firstId: string, secondId: string): FriendPair {
@@ -87,15 +89,20 @@ export class FriendsService {
   }
 
   async resolveRequest(id: string, recipientId: string, action: 'accept' | 'decline'): Promise<void> {
+    const senderId = (await this.listRequests(recipientId)).find((request) => request.id === id)?.requestedBy.id;
     if (!(await this.repository.resolveRequest(id, recipientId, action))) {
       throw notFound('Pending friend request not found', 'FRIEND_REQUEST_NOT_FOUND');
     }
+    this.presence.notifyFriendshipChanged(recipientId);
+    if (senderId) this.presence.notifyFriendshipChanged(senderId);
   }
 
   async removeFriend(userId: string, friendId: string): Promise<void> {
     if (!(await this.repository.removeFriend(orderedPair(userId, friendId)))) {
       throw notFound('Friendship not found', 'FRIENDSHIP_NOT_FOUND');
     }
+    this.presence.notifyFriendshipChanged(userId);
+    this.presence.notifyFriendshipChanged(friendId);
   }
 
   private async listContacts(userId: string, status: Friendship['status'], direction?: RequestDirection) {

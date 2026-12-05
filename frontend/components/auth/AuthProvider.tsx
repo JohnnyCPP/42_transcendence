@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { AuthState, AuthUser, LoginResponses } from './auth.types';
 import { apiFetch, ApiError } from '@/lib/apiClient';
+import { FriendsRealtimeProvider } from './FriendsRealtimeProvider';
 
 /**
  * Forma del usuario tal y como llega desde el backend.
@@ -320,6 +321,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={value}>
+      <FriendsRealtimeProvider key={authState.user?.id ?? 'anonymous'} userId={authState.user?.id}>{children}</FriendsRealtimeProvider>
+    </AuthContext.Provider>
   );
 }

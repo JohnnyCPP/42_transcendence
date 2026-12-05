@@ -24,6 +24,8 @@ const	SHUTDOWN_TIMEOUT_MS = 5_000;
 // Los mensajes del cliente ocupan unos bytes; ws acepta hasta 100 MiB por
 // defecto. Un mensaje más grande cierra el socket con 1009.
 const	MAX_MESSAGE_BYTES = 64 * 1024;
+// Limita también la memoria retenida mientras una operación espera a la BD.
+export const MAX_PENDING_MESSAGES = 64;
 
 export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 											  services: Services,
@@ -77,11 +79,19 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 		// stop podría adelantar al start que aún comprueba permisos y dejaría la
 		// tarjeta marcada como "en edición" para siempre.
 		let	queue = Promise.resolve();
+		let pendingMessages = 0;
 
 		client.on("message", (raw) => {
+			if (client.readyState !== client.OPEN) return;
+			if (pendingMessages >= MAX_PENDING_MESSAGES) {
+				client.close(1008, "Too many pending messages");
+				return;
+			}
+			pendingMessages++;
 			queue = queue
-				.then(() => handleMessage(client, raw.toString()))
-				.catch((error) => fastifyInstance.log.error(error, "Failed to handle WebSocket message"));
+				.then(() => client.readyState === client.OPEN ? handleMessage(client, raw.toString()) : undefined)
+				.catch((error) => fastifyInstance.log.error(error, "Failed to handle WebSocket message"))
+				.finally(() => { pendingMessages--; });
 		});
 		client.send(JSON.stringify({ type: "ready", user: toPublicProfile(client.user), socketId: client.socketId }));
 	});
@@ -150,5 +160,6 @@ export	async	function	registerWebSocket(fastifyInstance: FastifyInstance,
 
 function	sendError(client: AuthenticatedSocket, code: string, message: string, boardId?: string): void
 {
-	client.send(JSON.stringify({ type: "error", code, message, boardId }));
+	if (client.readyState === client.OPEN)
+		client.send(JSON.stringify({ type: "error", code, message, boardId }));
 }

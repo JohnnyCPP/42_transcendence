@@ -49,7 +49,8 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
       }));
     case 'list:created':
       if (columns.some((column) => column.id === event.list.id)) return columns;
-      return [...columns, { id: event.list.id, title: event.list.name, tasks: [], version: event.list.version }];
+      return [...columns, { id: event.list.id, title: event.list.name, tasks: [], position: event.list.position, version: event.list.version }]
+        .sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
     case 'list:updated':
       return columns.map((column) => {
         if (column.id !== event.list.id) return column;
@@ -58,9 +59,10 @@ export function applyBoardEvent(columns: BoardColumn[], event: BoardEvent): Boar
         return {
           ...column,
           title: event.list.name,
+          position: event.list.position,
           version: event.list.version,
         };
-      });
+      }).sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
     case 'list:deleted':
       return columns.filter((column) => column.id !== event.listId);
   }

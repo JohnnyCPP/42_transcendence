@@ -330,7 +330,7 @@ Convención: hooks y utils van **junto a la feature** (`kanbanBoard/`, `taskModa
 
 **People / friends (épica 13 FE):** UI en `/people` + `/people/[userId]`; cliente `components/people/peopleApi.ts`.
 Cableado: `GET /users/search`, `GET /users/:id/profile`, friends + incoming/outgoing, accept/decline/remove.
-Presencia live de amigos (WS `subscribe:friends`): fuera de este FE (`online` llega en `GET /friends`).
+Presencia live de amigos y contador de solicitudes: conexión WS compartida, con reconexión y recarga del estado inicial por REST.
 
 **Notificaciones (WEB-NOTIF):** UI campana + `/notifications`; cliente `components/notifications/notificationsApi.ts` alineado a `{ items }` + mapper `type`/`payload`.
 
@@ -464,7 +464,6 @@ No hay librerías extra de clases: solo el helper `cx`.
 
 ### Pendiente de cablear / decidir
 - Escuchar `notification:new` en el header para bump del badge sin abrir el panel
-- Presencia WS de amigos (otro owner)
 - Assignees / labels cuando existan rutas BE
 - Public API / API Keys UI (otros módulos)
 - Tests de auth / utils kanban

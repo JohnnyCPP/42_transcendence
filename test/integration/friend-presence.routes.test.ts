@@ -57,6 +57,13 @@ it('notifies only the recipient’s authenticated sockets after creating a frien
   });
   expect(pending.statusCode, pending.body).toBe(200);
   expect(pending.json().requests).toMatchObject([{ id: event.requestId, requestedBy: { id: sender.user.id } }]);
+  const accepted = await app.inject({
+    method: 'POST', url: `/api/v1/friends/requests/${event.requestId}/accept`, headers: { cookie: recipient.cookie }
+  });
+  expect(accepted.statusCode).toBe(200);
+  await vi.waitFor(() => expect(sender.inbox).toContainEqual({ type: 'friends:changed' }));
+  await vi.waitFor(() => expect(recipient.inbox).toContainEqual({ type: 'friends:changed' }));
+  expect(stranger.inbox).not.toContainEqual({ type: 'friends:changed' });
 });
 
 it('sends friend presence snapshots and updates, and protects the fallback endpoint', async () => {

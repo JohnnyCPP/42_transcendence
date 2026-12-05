@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/components/auth';
+import { useFriendsRealtime } from '@/components/auth/FriendsRealtimeProvider';
 import { ApiError } from '@/lib/apiClient';
 import type {
   FriendRequest,
@@ -31,6 +32,7 @@ import { resolveFriendshipStatus } from './people.utils';
 export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  const { presence, revision } = useFriendsRealtime();
 
   const [tab, setTab] = useState<PeopleTab>(initialTab);
   const [query, setQuery] = useState('');
@@ -225,7 +227,7 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
     if (tab === 'search') void loadSearch();
     if (tab === 'friends') void loadFriends();
     if (tab === 'pending') void loadPending();
-  }, [tab, loadSearch, loadFriends, loadPending]);
+  }, [tab, loadSearch, loadFriends, loadPending, revision]);
 
   /** Ejecuta una mutación y recarga la pestaña activa. */
   const runUserAction = useCallback(
@@ -314,7 +316,7 @@ export function usePeopleDirectory(initialTab: PeopleTab = 'search') {
     query,
     setQuery,
     results,
-    friends,
+    friends: friends.map((friend) => presence[friend.id] ? { ...friend, online: presence[friend.id] === 'online' } : friend),
     incoming,
     outgoing,
     statusByUserId,

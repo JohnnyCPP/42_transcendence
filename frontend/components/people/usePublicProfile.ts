@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/components/auth';
+import { useFriendsRealtime } from '@/components/auth/FriendsRealtimeProvider';
 import { ApiError } from '@/lib/apiClient';
 import type { FriendshipStatus, PublicProfile } from './people.types';
 import {
@@ -24,6 +25,7 @@ import {
 export function usePublicProfile(userId: string) {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? '';
+  const { presence, revision } = useFriendsRealtime();
   /** Optimista: true tras `handleAdd` hasta que el API confirme friends/outgoing. */
   const outgoingRef = useRef(false);
 
@@ -72,7 +74,7 @@ export function usePublicProfile(userId: string) {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, revision]);
 
   /** Ejecuta una mutación y recarga el perfil. */
   const run = useCallback(
@@ -92,7 +94,7 @@ export function usePublicProfile(userId: string) {
   );
 
   return {
-    profile,
+    profile: profile && status === 'friends' && presence[userId] ? { ...profile, online: presence[userId] === 'online' } : profile,
     status,
     isLoading,
     isBusy,

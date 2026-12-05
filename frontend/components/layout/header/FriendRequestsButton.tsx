@@ -1,46 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { useAuth } from '@/components/auth';
-import { listIncomingRequests } from '@/components/people/peopleApi';
+import { useFriendsRealtime } from '@/components/auth/FriendsRealtimeProvider';
 
 /**
- * Icono de solicitudes de amistad en el header (REST, sin WS).
- *
- * Cuenta `GET /friends/requests` al montar, al cambiar de ruta y al
- * recuperar el foco. El live `friends:request` queda fuera de este cableado.
+ * Muestra el contador compartido, actualizado al recibir eventos y reconectar.
  */
 export function FriendRequestsButton() {
   const { user } = useAuth();
-  const pathname = usePathname();
-  const [count, setCount] = useState(0);
-
-  const refresh = useCallback(async () => {
-    if (!user?.id) {
-      setCount(0);
-      return;
-    }
-    try {
-      const incoming = await listIncomingRequests(user.id);
-      setCount(incoming.length);
-    } catch {
-      // Badge stale OK; no spamear errores en el header.
-    }
-  }, [user?.id]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh, pathname]);
-
-  useEffect(() => {
-    const onFocus = () => {
-      void refresh();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [refresh]);
+  const { pendingCount: count } = useFriendsRealtime();
 
   if (!user) return null;
 

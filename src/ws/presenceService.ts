@@ -14,7 +14,10 @@ export class PresenceService {
     private readonly logError: (error: unknown) => void, private readonly graceMs = 10_000) {}
 
   isOnline(id: string): boolean { return this.online.has(id); }
-  subscribe(socket: AuthenticatedSocket): void { this.subscribers.add(socket); }
+  subscribe(socket: AuthenticatedSocket): void {
+    if (!this.stopped && socket.readyState === socket.OPEN && this.clients.get(socket.user.id)?.has(socket))
+      this.subscribers.add(socket);
+  }
 
   notifyFriendRequest(recipientId: string, requestId: string, senderId: string): void {
     const message = JSON.stringify({ type: 'friends:request', requestId, senderId });
@@ -27,6 +30,10 @@ export class PresenceService {
         this.logError(error);
       }
     }
+  }
+
+  notifyFriendshipChanged(userId: string): void {
+    this.sendToUser(userId, { type: 'friends:changed' });
   }
 
   connect(socket: AuthenticatedSocket): void {
@@ -148,6 +155,7 @@ export	const	noopPresenceService: PresenceService = {
 	// Methods used by FriendsService
 	isOnline: () => false,
 	notifyFriendRequest: () => {},
+	notifyFriendshipChanged: () => {},
 	// Method used by WebSocketNotificationDispatcher
 	sendToUser: () => {},
 	// Other public methods used elsewhere; keep as no-ops so the object is

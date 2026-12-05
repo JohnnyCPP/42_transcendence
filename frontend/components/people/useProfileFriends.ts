@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { PublicUser } from './people.types';
 import { listUserFriends } from './peopleApi';
+import { useFriendsRealtime } from '@/components/auth/FriendsRealtimeProvider';
 
 /**
  * Carga la lista de amigos de un perfil (`GET /users/:id/friends`).
  *
- * Sin WS: la presencia es la del response REST (puede venir oculta).
+ * La presencia visible se actualiza mediante la conexión compartida.
  */
 export function useProfileFriends(userId: string | undefined) {
+  const { presence, revision } = useFriendsRealtime();
   const [friends, setFriends] = useState<PublicUser[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function useProfileFriends(userId: string | undefined) {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, revision]);
 
-  return { friends, isLoading, error, refresh };
+  return { friends: friends.map((friend) => presence[friend.id] ? { ...friend, online: presence[friend.id] === 'online' } : friend), isLoading, error, refresh };
 }
