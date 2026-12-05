@@ -5,10 +5,25 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
   type ReactNode,
 } from 'react';
+import { usePathname } from 'next/navigation';
 import { AuthState, AuthUser, LoginResponses } from './auth.types';
 import { apiFetch, ApiError } from '@/lib/apiClient';
+
+/** Rutas donde no hace falta (ni conviene) probear `GET /me`. */
+const PUBLIC_AUTH_PATHS = new Set([
+  '/login',
+  '/signup',
+  '/privacy',
+  '/terms',
+]);
+
+function isPublicAuthPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return PUBLIC_AUTH_PATHS.has(pathname);
+}
 
 /**
  * Forma del usuario tal y como llega desde el backend.
@@ -84,10 +99,13 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
  * aquí solo mantenemos el estado de UI sincronizado.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+
   /**
    * Estado central de autenticación.
    *
-   * Arranca en loading porque al montar se valida la sesión con `/me`.
+   * Arranca en loading; en rutas públicas se resuelve sin llamar a `/me`
+   * (evita el 401 ruidoso en consola al entrar la primera vez).
    */
   const [authState, setAuthState] = useState<AuthState>({
     user: null,
@@ -95,18 +113,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     error: null,
     isAuthenticated: false,
   });
+  const authStateRef = useRef(authState);
+  useEffect(() => {
+    authStateRef.current = authState;
+  }, [authState]);
 
   /**
-   * Rehidratación de sesión al montar.
+   * Rehidratación de sesión.
    *
-   * Si existe cookie válida en el backend, recupera el usuario
-   * y marca la sesión como activa. Si falla, deja estado anónimo
-   * sin romper la aplicación.
+   * - Rutas públicas (`/login`, `/signup`, …): anónimo sin `GET /me`.
+   * - Resto: `GET /me` con cookie; 401 = sin sesión (esperado).
    */
   useEffect(() => {
+    if (isPublicAuthPath(pathname)) {
+      setAuthState((prev) =>
+        prev.isAuthenticated
+          ? { ...prev, isLoading: false }
+          : {
+              user: null,
+              isLoading: false,
+              error: null,
+              isAuthenticated: false,
+            }
+      );
+      return;
+    }
+
+    let cancelled = false;
+
     const checkAuth = async () => {
+      // Ya tenemos usuario (p. ej. tras login): no repetir el probe.
+      if (authStateRef.current.isAuthenticated && authStateRef.current.user) {
+        setAuthState((prev) => ({ ...prev, isLoading: false }));
+        return;
+      }
+
+      setAuthState((prev) => ({ ...prev, isLoading: true }));
+
       try {
         const data = await apiFetch<{ user: BackendUser }>('/me');
+        if (cancelled) return;
         if (data?.user) {
           setAuthState({
             user: mapBackendUser(data.user),
@@ -116,20 +162,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           return;
         }
-      } catch (err) {
-        console.debug('No hay sesión activa en el backend:', err);
+      } catch {
+        // Sin cookie / sesión caducada: anónimo. El 401 lo registra el
+        // navegador en Network; no añadimos otro log aquí.
       }
 
-      setAuthState({
-        user: null,
-        isLoading: false,
-        error: null,
-        isAuthenticated: false,
-      });
+      if (!cancelled) {
+        setAuthState({
+          user: null,
+          isLoading: false,
+          error: null,
+          isAuthenticated: false,
+        });
+      }
     };
 
     void checkAuth();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
 
   /**
    * Acceso por correo y contraseña.
