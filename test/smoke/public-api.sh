@@ -142,9 +142,9 @@ test_login()
 {
 	local body
 
-	body="$(jq -nc --arg username "$USERNAME" \
+	body="$(jq -nc --arg email "$EMAIL" \
 	               --arg password "$PASSWORD" \
-	               '{username: $username, password: $password}')"
+	               '{email: $email, password: $password}')"
 	send_request POST /api/v1/login "$body"
 	assert_status 200 "POST /api/v1/login logs the test user in" || finish
 	assert_json "login opens a session" '.status == "authenticated"'

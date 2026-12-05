@@ -160,20 +160,24 @@ export	class	PrismaListsRepository	implements	ListsRepository
 		return row ? mapList(row) : null;
 	}
 
+	// The row lock makes the version check and the write that increases it atomic.
 	async	update(input: UpdateListInput): Promise<BoardList>
 	{
-		let	row;
-
-		row = await this.prisma.boardList.update({
-
-			where: {
-				id: input.listId
-			},
-			data: {
-				name: input.name?.trim()
-			}
+		return this.prisma.$transaction(async (tx) => {
+			await tx.$queryRaw`SELECT id FROM board_lists WHERE id = ${input.listId} FOR UPDATE`;
+			const current = await tx.boardList.findFirst({
+				where: { id: input.listId, archivedAt: null },
+				select: { version: true }
+			});
+			if (!current)
+				throw notFound("List not found", "LIST_NOT_FOUND");
+			assertListVersion(current.version, input.version);
+			const row = await tx.boardList.update({
+				where: { id: input.listId },
+				data: { name: input.name?.trim(), version: { increment: 1 } }
+			});
+			return mapList(row);
 		});
-		return mapList(row);
 	}
 
 	// uses negative positions to avoid collisions with the pk
@@ -200,7 +204,8 @@ export	class	PrismaListsRepository	implements	ListsRepository
 				}
 			});
 			assertSameListSet(current.map((list) => list.id), input.listIds);
-			for ([index, id] of input.listIds.entries())
+			// Match the row-lock order used by card moves. Final positions still follow the request.
+			for ([index, id] of [...input.listIds].sort().entries())
 			{
 				await tx.boardList.update({
 					where: {
@@ -218,7 +223,8 @@ export	class	PrismaListsRepository	implements	ListsRepository
 						id
 					},
 					data: {
-						position: (index + 1) * 1000
+						position: (index + 1) * 1000,
+						version: { increment: 1 }
 					}
 				});
 			}
@@ -235,15 +241,21 @@ export	class	PrismaListsRepository	implements	ListsRepository
 		}));
 	}
 
-	async	archive(listId: string): Promise<BoardList>
+	async	archive(listId: string, boardId: string): Promise<BoardList>
 	{
-		let	row;
-
-		row = await this.prisma.boardList.update({
-			where: { id: listId },
-			data: { archivedAt: new Date() }
-		});
-		return mapList(row);
+		return retryPositions(async () => this.prisma.$transaction(async (tx) => {
+			await tx.$queryRaw`
+				select 1 as locked
+				from (select pg_advisory_xact_lock(hashtext(${`list-position:${boardId}`}))) acquired
+			`;
+			const result = await tx.boardList.updateMany({
+				where: { id: listId, boardId, archivedAt: null },
+				data: { archivedAt: new Date(), version: { increment: 1 } }
+			});
+			if (result.count === 0) throw notFound("List not found", "LIST_NOT_FOUND");
+			const row = await tx.boardList.findUniqueOrThrow({ where: { id: listId } });
+			return mapList(row);
+		}));
 	}
 }
 
@@ -254,6 +266,7 @@ function	mapList(row: {
 
 	name: string;
 	position: number;
+	version: number;
 
 	createdAt: Date;
 	updatedAt: Date;
@@ -265,6 +278,7 @@ function	mapList(row: {
 
 		name: row.name,
 		position: row.position,
+		version: row.version,
 
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
