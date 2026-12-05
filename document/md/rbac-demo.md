@@ -14,7 +14,7 @@ The script requires `NODE_ENV=development`, `DEMO_SEED_CONFIRM=yes`, and a `DATA
 | `demo_moderator` | `moderator@example.com` | moderator | admin | implicit admin |
 | `demo_user` | `user@example.com` | user | member | member |
 
-All three accounts use password `ChangeMe123456!`. Sign in with the **username**. Select “Equipo de demostración” in Workspace and open “Tablero de demostración”.
+All three accounts use password `ChangeMe123456!`. Sign in with the **email**. Select “Equipo de demostración” in Workspace and open “Tablero de demostración”.
 
 1. As `demo_user`, the users page link and workspace member controls are absent; the board supports card editing but offers no delete-board action.
 2. As `demo_moderator`, “Gestionar usuarios” opens a read-only table. In Workspace, member removal is visible for regular members, but role changes are not. The organization admin can administer the board, but cannot archive it without explicit board-admin membership.
