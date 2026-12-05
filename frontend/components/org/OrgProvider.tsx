@@ -6,6 +6,7 @@ import {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from 'react';
 import {
   Organization,
@@ -14,6 +15,22 @@ import {
 } from './org.types';
 import { useAuth } from '../auth';
 import { apiFetch } from '@/lib/apiClient';
+import { useUserSocket, type UserSocketMessage } from '@/lib/useUserSocket';
+
+/**
+ * Notificaciones que cambian a qué workspaces perteneces o con qué rol
+ * (mismos valores que `NOTIFICATION_TYPES` del backend).
+ */
+const ORGANIZATION_NOTIFICATION_TYPES = new Set([
+  'org_member_added',
+  'org_member_removed',
+  'org_role_changed',
+]);
+
+/** Mismo workspace con los mismos datos: se reutiliza el objeto para no recargar tableros. */
+function sameOrganization(a: OrganizationWithRole, b: OrganizationWithRole): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 /**
  * Persiste el workspace activo entre recargas.
@@ -51,8 +68,16 @@ export type UpdateOrganizationInput = {
   slug?: string;
 };
 
+type RefreshOrganizationsOptions = {
+  /**
+   * Recarga en segundo plano (avisos en tiempo real): no pone `isLoading`,
+   * así la página no cambia a "cargando", y un fallo no muestra error.
+   */
+  silent?: boolean;
+};
+
 type OrgContextValue = OrgState & {
-  refreshOrganizations: () => Promise<void>;
+  refreshOrganizations: (options?: RefreshOrganizationsOptions) => Promise<void>;
   createOrganization: (name: string, slug?: string) => Promise<void>;
   /**
    * Actualiza nombre/slug del workspace.
@@ -98,45 +123,96 @@ export const OrgProvider = ({ children }: { children: ReactNode }) => {
     error: null,
   });
 
-  const refreshOrganizations = useCallback(async () => {
-    setOrgState((prev) => ({ ...prev, isLoading: true }));
+  // Id del workspace activo en ESTA pestaña. localStorage lo comparten todas
+  // las pestañas, así que una recarga no debe cambiar de workspace por él.
+  const activeIdRef = useRef<string | null>(null);
+  // Las recargas van en cola: si llegan varios avisos seguidos, la última
+  // respuesta que se aplica es siempre la de la última petición.
+  const refreshQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-    try {
-      const data = await apiFetch<{ organizations: OrganizationWithRole[] }>(
-        '/organizations'
-      );
+  useEffect(() => {
+    activeIdRef.current = orgState.activeOrganization?.id ?? null;
+  }, [orgState.activeOrganization]);
 
-      const organizations = data.organizations;
-      const storedId = readStoredActiveOrgId();
-      const activeOrg =
-        organizations.find((org) => org.id === storedId) ??
-        organizations[0] ??
-        null;
+  const loadOrganizations = useCallback(
+    async ({ silent = false }: RefreshOrganizationsOptions = {}) => {
+      if (!silent) setOrgState((prev) => ({ ...prev, isLoading: true }));
 
-      if (activeOrg) {
-        writeStoredActiveOrgId(activeOrg.id);
-      } else {
-        clearStoredActiveOrgId();
+      try {
+        const data = await apiFetch<{ organizations: OrganizationWithRole[] }>(
+          '/organizations'
+        );
+
+        const organizations = data.organizations;
+        const storedId = readStoredActiveOrgId();
+        const freshActive =
+          organizations.find((org) => org.id === activeIdRef.current) ??
+          organizations.find((org) => org.id === storedId) ??
+          organizations[0] ??
+          null;
+
+        if (freshActive) {
+          writeStoredActiveOrgId(freshActive.id);
+        } else {
+          clearStoredActiveOrgId();
+        }
+        activeIdRef.current = freshActive?.id ?? null;
+
+        setOrgState((prev) => ({
+          organizations,
+          activeOrganization:
+            prev.activeOrganization &&
+            freshActive &&
+            sameOrganization(prev.activeOrganization, freshActive)
+              ? prev.activeOrganization
+              : freshActive,
+          isLoading: false,
+          error: null,
+        }));
+      } catch (error) {
+        if (silent) {
+          console.warn('[org] background refresh failed', error);
+          return;
+        }
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : 'Error al cargar las organizaciones';
+        setOrgState((prev) => ({
+          ...prev,
+          isLoading: false,
+          error: errorMessage,
+        }));
       }
+    },
+    []
+  );
 
-      setOrgState({
-        organizations,
-        activeOrganization: activeOrg,
-        isLoading: false,
-        error: null,
-      });
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : 'Error al cargar las organizaciones';
-      setOrgState((prev) => ({
-        ...prev,
-        isLoading: false,
-        error: errorMessage,
-      }));
-    }
-  }, []);
+  const refreshOrganizations = useCallback(
+    (options?: RefreshOrganizationsOptions) => {
+      const run = refreshQueueRef.current.then(() => loadOrganizations(options));
+
+      refreshQueueRef.current = run.catch(() => {});
+      return run;
+    },
+    [loadOrganizations]
+  );
+
+  // Tiempo real: al entrar o salir de un workspace (o cambiar de rol), el
+  // backend manda `notification:new` a este usuario y se recarga la lista.
+  // En cada (re)conexión también, por si llegó algo mientras no había socket.
+  useUserSocket(isAuthenticated && !isAuthLoading, {
+    onReady: () => {
+      void refreshOrganizations({ silent: true });
+    },
+    onMessage: (message: UserSocketMessage) => {
+      if (message.type !== 'notification:new') return;
+      const notification = message.notification as { type?: unknown } | undefined;
+
+      if (typeof notification?.type === 'string' && ORGANIZATION_NOTIFICATION_TYPES.has(notification.type))
+        void refreshOrganizations({ silent: true });
+    },
+  });
 
   useEffect(() => {
     // Auth aún resolviendo sesión: no tocar storage ni resetear orgs.

@@ -167,6 +167,9 @@ export class OrganizationsService
 			throw forbidden("Organization owners cannot be removed", "ORGANIZATION_OWNER_IMMUTABLE");
 		if (target.role === ORG_ROLE.ADMIN && actor.role !== ORG_ROLE.OWNER)
 			throw forbidden("Only the owner can remove an admin", "ORGANIZATION_OWNER_REQUIRED");
+		// Borrar antes de avisar: al recibir el aviso el frontend recarga sus
+		// workspaces, y si la fila sigue ahí el workspace no desaparece.
+		await this.organizationsRepository.removeMember(organizationId, userId);
 		void this.notificationsService.notify({
 			userId,
 			actorId: actorUserId,
@@ -179,6 +182,5 @@ export class OrganizationsService
 				previousRole: target.role,
 			},
 		});
-		await this.organizationsRepository.removeMember(organizationId, userId);
 	}
 }

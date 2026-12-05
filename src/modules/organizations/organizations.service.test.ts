@@ -545,10 +545,11 @@ describe("OrganizationsService.removeOrganizationMember", () => {
     ).rejects.toMatchObject({ code: "INSUFFICIENT_ORG_ROLE" });
   });
 
-  it("fires the notification BEFORE deleting the membership row", async () => {
-    // Capture the ordering of side effects. The notification must be
-    // dispatched before the delete, so an in-flight removal can't strip the
-    // recipient's identity out from under the notification service.
+  it("fires the notification AFTER deleting the membership row", async () => {
+    // Capture the ordering of side effects. The notification is sent over
+    // WebSocket and the client reloads its organizations when it arrives: if
+    // the row still existed, the removed workspace would stay in its list.
+    // The notification only references the user, not the membership row.
     const calls: string[] = [];
     ctx.notifications.notify.mockImplementationOnce(async () => {
       calls.push("notify");
@@ -561,7 +562,7 @@ describe("OrganizationsService.removeOrganizationMember", () => {
 
     await ctx.service.removeOrganizationMember(orgId, ALICE, BOB);
 
-    expect(calls).toEqual(["notify", "removeMember"]);
+    expect(calls).toEqual(["removeMember", "notify"]);
   });
 
   it("does not fail the request if NotificationsService.notify rejects", async () => {
