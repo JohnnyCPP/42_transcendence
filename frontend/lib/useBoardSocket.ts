@@ -17,6 +17,7 @@ import type { ApiCard, ApiList } from '@/components/board/boardApi.types';
  * - No reconecta si el servidor cierra con 4401 (sesión no válida).
  * - Registra el id de la conexión para que las peticiones REST lo manden en
  *   `X-Socket-Id`: así esta pestaña no recibe sus propios cambios (Story 9.2).
+ * - Si otro usuario borra el tablero, llama a `onBoardDeleted`.
  * - Avisa de qué tarjeta tiene abierta esta pestaña (`setEditingCard`) y
  *   mantiene quién más está editando cada tarjeta (`editors`, Story 9.4). Al
  *   reconectar vuelve a avisar, porque el servidor lo olvida al cerrarse el
@@ -67,13 +68,16 @@ type ServerMessage =
   | { type: 'presence:left'; boardId: string; userId: string }
   | ({ type: 'card:editing:started'; boardId: string } & CardEditor)
   | { type: 'card:editing:stopped'; boardId: string; cardId: string; userId: string }
-  | { type: 'error'; code: string; message: string; boardId?: string };
+  | { type: 'error'; code: string; message: string; boardId?: string }
+  | { type: 'board:deleted'; boardId: string; actorUserId: string };
 
 export type SocketStatus = 'connecting' | 'open' | 'reconnecting' | 'unauthorized';
 
 interface BoardSocketHandlers {
   onEvent: (event: BoardEventMessage) => void;
   onReconnect: () => void;
+  /** Otro usuario ha borrado este tablero (esta pestaña no recibe su propio borrado). */
+  onBoardDeleted?: () => void;
 }
 
 const MAX_DELAY_MS = 30_000;
@@ -178,6 +182,9 @@ export function useBoardSocket(boardId: string, handlers: BoardSocketHandlers) {
           setEditors((current) =>
             current.filter((item) => item.cardId !== message.cardId || item.userId !== message.userId)
           );
+          return;
+        case 'board:deleted':
+          if (message.boardId === boardId) handlersRef.current.onBoardDeleted?.();
           return;
         case 'error':
           console.warn('[ws]', message.code, message.message);

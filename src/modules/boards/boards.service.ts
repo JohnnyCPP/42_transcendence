@@ -8,22 +8,29 @@ import type { BoardsRepository } from "./boards.repository.js";
 import type { NotificationsService } from "../notifications/notifications.service.js";
 import type { OrganizationsService } from "../organizations/organizations.service.js";
 import type { Page, PaginationInput } from "../../shared/pagination.js";
+import { noopBoardEvents, type BoardEventPublisher } from "../../ws/boardEvents.js";
+import { noopOrganizationEvents, type OrganizationEventPublisher } from "../../ws/organizationEvents.js";
 
 export	class	BoardsService
 {
 	constructor(private readonly boardsRepository: BoardsRepository,
 				private readonly organizationsService: OrganizationsService,
-			    private readonly notificationsService: NotificationsService) 
+			    private readonly notificationsService: NotificationsService,
+				private readonly boardEvents: BoardEventPublisher = noopBoardEvents,
+				private readonly organizationEvents: OrganizationEventPublisher = noopOrganizationEvents)
 	{}
 
 	async	createBoard(input: CreateBoardInput): Promise<Board>
 	{
 		let	organization;
+		let	board;
 
 		organization = await this.organizationsService.getOrganizationForUser(input.organizationId, input.actorUserId);
 		if (organization.role !== ORG_ROLE.OWNER && organization.role !== ORG_ROLE.ADMIN)
 			throw forbidden("Organization admin role required", "ORGANIZATION_ADMIN_REQUIRED");
-		return this.boardsRepository.create(input);
+		board = await this.boardsRepository.create(input);
+		this.organizationEvents.boardsChanged(board.organizationId, input.actorUserId);
+		return board;
 	}
 
 	async	listByUser(userId: string, pagination: PaginationInput = defaultPagination): Promise<Page<Board>>
@@ -65,9 +72,12 @@ export	class	BoardsService
 	async	updateBoard(input: UpdateBoardInput): Promise<Board>
 	{
 		let	board;
+		let	updated;
 
 		board = await this.getByBoardIdAndUserId(input.boardId, input.actorUserId, "admin");
-		return this.boardsRepository.update({ ...input, boardId: board.id });
+		updated = await this.boardsRepository.update({ ...input, boardId: board.id });
+		this.organizationEvents.boardsChanged(updated.organizationId, input.actorUserId);
+		return updated;
 	}
 
 	async getBoardAccess(boardId: string, actorUserId: string)
@@ -160,8 +170,13 @@ export	class	BoardsService
 	async	archiveBoard(boardId: string, actorUserId: string): Promise<Board>
 	{
 		let	board;
+		let	archived;
 
 		board = await this.getByBoardIdAndUserId(boardId, actorUserId, "admin");
-		return this.boardsRepository.archive(board.id);
+		archived = await this.boardsRepository.archive(board.id);
+		// Avisar después de guardar: quien recargue ya no debe ver el tablero.
+		this.boardEvents.publish(board.id, { type: "board:deleted" }, actorUserId);
+		this.organizationEvents.boardsChanged(board.organizationId, actorUserId);
+		return archived;
 	}
 }

@@ -5,9 +5,11 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import { apiFetch } from '@/lib/apiClient';
+import { useUserSocketEvents } from '@/lib/UserSocketProvider';
 import { useOrg } from '@/components/org';
 import type { Board } from './board.types';
 import type { BoardsState } from './boards.types';
@@ -50,29 +52,69 @@ export const BoardsProvider = ({ children }: { children: ReactNode }) => {
     error: null,
   });
 
-  const refreshBoards = useCallback(async () => {
-    if (!activeOrganization) {
-      setBoardsState({ boards: [], isLoading: false, error: null });
-      return;
-    }
+  // Las recargas van en cola: si llegan varios avisos seguidos, la última
+  // respuesta que se aplica es siempre la de la última petición.
+  const refreshQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-    setBoardsState((prev) => ({ ...prev, isLoading: true, error: null }));
+  /**
+   * `silent`: recarga en segundo plano (avisos en tiempo real), sin pasar a
+   * "cargando" y sin mostrar error si falla.
+   */
+  const loadBoards = useCallback(
+    async (silent: boolean) => {
+      if (!activeOrganization) {
+        setBoardsState({ boards: [], isLoading: false, error: null });
+        return;
+      }
 
-    try {
-      const data = await apiFetch<{ boards: Board[] }>(
-        `/organizations/${activeOrganization.id}/boards`
-      );
-      setBoardsState({
-        boards: data.boards,
-        isLoading: false,
-        error: null,
-      });
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Error al cargar los tableros';
-      setBoardsState({ boards: [], isLoading: false, error: message });
-    }
-  }, [activeOrganization]);
+      if (!silent)
+        setBoardsState((prev) => ({ ...prev, isLoading: true, error: null }));
+
+      try {
+        const data = await apiFetch<{ boards: Board[] }>(
+          `/organizations/${activeOrganization.id}/boards`
+        );
+        setBoardsState({
+          boards: data.boards,
+          isLoading: false,
+          error: null,
+        });
+      } catch (err) {
+        if (silent) {
+          console.warn('[boards] background refresh failed', err);
+          return;
+        }
+        const message =
+          err instanceof Error ? err.message : 'Error al cargar los tableros';
+        setBoardsState({ boards: [], isLoading: false, error: message });
+      }
+    },
+    [activeOrganization]
+  );
+
+  const enqueueLoad = useCallback(
+    (silent: boolean) => {
+      const run = refreshQueueRef.current.then(() => loadBoards(silent));
+
+      refreshQueueRef.current = run.catch(() => {});
+      return run;
+    },
+    [loadBoards]
+  );
+
+  const refreshBoards = useCallback(() => enqueueLoad(false), [enqueueLoad]);
+
+  // Tiempo real: otro usuario crea, renombra o borra un tablero del
+  // workspace activo. Al (re)conectar también, por si llegó algo sin socket.
+  useUserSocketEvents((message) => {
+    if (!activeOrganization || isOrgLoading) return;
+    if (
+      message.type === 'ready' ||
+      (message.type === 'organization:boards:changed' &&
+        message.organizationId === activeOrganization.id)
+    )
+      void enqueueLoad(true);
+  });
 
   const createBoard = useCallback(
     async (name: string, description?: string): Promise<Board> => {

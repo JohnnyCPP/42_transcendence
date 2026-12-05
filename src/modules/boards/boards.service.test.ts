@@ -661,3 +661,73 @@ describe("InMemoryBoardsRepository — contract", () =>
 		expect(second.joinedAt.getTime()).toBe(first.joinedAt.getTime());
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Realtime events: other participants learn about board changes
+// ---------------------------------------------------------------------------
+
+describe("BoardsService realtime events", () =>
+{
+	function	setupWithEvents()
+	{
+		const	ctx = setup();
+		const	boardEvents = { publish: vi.fn() };
+		const	organizationEvents = { boardsChanged: vi.fn() };
+		const	service = new BoardsService(ctx.repository, ctx.organizations, ctx.notifications,
+			boardEvents, organizationEvents);
+
+		ctx.organizations.getOrganizationForUser.mockResolvedValue(makeOrganization({ role: "owner" }));
+		return { ...ctx, service, boardEvents, organizationEvents };
+	}
+
+	it("archiving a board tells its room (board:deleted) and the whole organization", async () =>
+	{
+		const	ctx = setupWithEvents();
+		const	board = await seedBoard(ctx.repository);
+
+		await ctx.service.archiveBoard(board.id, ACTOR);
+
+		expect(ctx.boardEvents.publish).toHaveBeenCalledWith(board.id, { type: "board:deleted" }, ACTOR);
+		expect(ctx.organizationEvents.boardsChanged).toHaveBeenCalledWith("org-1", ACTOR);
+	});
+
+	it("the board is already archived when the events go out", async () =>
+	{
+		const	ctx = setupWithEvents();
+		const	board = await seedBoard(ctx.repository);
+		let	archivedWhenPublished;
+
+		ctx.boardEvents.publish.mockImplementation(async () => {
+			archivedWhenPublished = (await ctx.repository.findById(board.id)) === null;
+		});
+		await ctx.service.archiveBoard(board.id, ACTOR);
+		await Promise.resolve();
+
+		expect(archivedWhenPublished).toBe(true);
+	});
+
+	it("creating and renaming a board tell the whole organization", async () =>
+	{
+		const	ctx = setupWithEvents();
+		const	board = await ctx.service.createBoard({ organizationId: "org-1", actorUserId: ACTOR, name: "New" } as never);
+
+		await ctx.service.updateBoard({ boardId: board.id, actorUserId: ACTOR, name: "Renamed" } as never);
+
+		expect(ctx.organizationEvents.boardsChanged).toHaveBeenCalledTimes(2);
+		expect(ctx.organizationEvents.boardsChanged).toHaveBeenNthCalledWith(1, "org-1", ACTOR);
+		expect(ctx.organizationEvents.boardsChanged).toHaveBeenNthCalledWith(2, "org-1", ACTOR);
+	});
+
+	it("a refused archive sends nothing", async () =>
+	{
+		const	ctx = setupWithEvents();
+		const	board = await seedBoard(ctx.repository);
+
+		await ctx.repository.upsertMember({ boardId: board.id, userId: BOB, role: "member" });
+		ctx.organizations.getOrganizationForUser.mockResolvedValue(makeOrganization({ role: "member" }));
+		await expect(ctx.service.archiveBoard(board.id, BOB)).rejects.toBeTruthy();
+
+		expect(ctx.boardEvents.publish).not.toHaveBeenCalled();
+		expect(ctx.organizationEvents.boardsChanged).not.toHaveBeenCalled();
+	});
+});

@@ -22,7 +22,9 @@ export	type	BoardEvent =
 	| { type: "label:deleted"; labelId: string }
 	| { type: "list:created"; list: BoardList }
 	| { type: "list:updated"; list: BoardList }
-	| { type: "list:deleted"; listId: string };
+	| { type: "list:deleted"; listId: string }
+	// El tablero se ha borrado (archivado): quien lo tiene abierto debe salir.
+	| { type: "board:deleted" };
 
 export	interface	BoardEventPublisher
 {
@@ -39,11 +41,11 @@ export	type	BoardEventMessage = BoardEvent & {
 
 export	function	toBoardEventMessage(boardId: string, event: BoardEvent, actorUserId: string): BoardEventMessage
 {
-	return { ...event, boardId, entityId: entityIdOf(event), actorUserId, timestamp: new Date().toISOString() };
+	return { ...event, boardId, entityId: entityIdOf(boardId, event), actorUserId, timestamp: new Date().toISOString() };
 }
 
-// Id de la tarjeta o lista afectada, esté donde esté en cada tipo de evento.
-function	entityIdOf(event: BoardEvent): string
+// Id de la tarjeta, lista, etiqueta o tablero afectado, esté donde esté en cada tipo de evento.
+function	entityIdOf(boardId: string, event: BoardEvent): string
 {
 	switch (event.type)
 	{
@@ -64,6 +66,8 @@ function	entityIdOf(event: BoardEvent): string
 			return event.list.id;
 		case "list:deleted":
 			return event.listId;
+		case "board:deleted":
+			return boardId;
 	}
 }
 

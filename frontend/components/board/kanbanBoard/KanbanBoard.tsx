@@ -36,6 +36,8 @@ interface KanbanBoardProps {
   onBoardLabelsChange?: (labels: BoardLabelOption[]) => void;
   /** Quién está viendo el tablero; la página lo pinta en la cabecera. */
   onPresenceChange?: (presence: BoardPresenceState) => void;
+  /** Otro usuario ha borrado el tablero mientras estaba abierto. */
+  onBoardDeleted?: () => void;
 }
 
 /**
@@ -58,6 +60,7 @@ export default function KanbanBoard({
   boardLabels = [],
   onBoardLabelsChange,
   onPresenceChange,
+  onBoardDeleted,
 }: KanbanBoardProps) {
   const [isAddColumnDialogOpen, setIsAddColumnDialogOpen] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
@@ -83,6 +86,7 @@ export default function KanbanBoard({
   const { status: socketStatus, presentUsers, editors, setEditingCard } = useBoardSocket(boardId, {
     onEvent: applyEvent,
     onReconnect: resync,
+    onBoardDeleted,
   });
 
   // Si la conexión se vuelve a cortar con una recarga en curso, se descarta:

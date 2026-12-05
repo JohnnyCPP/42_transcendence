@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import BoardHeader from '@/components/board/boardHeader';
 import KanbanBoard from '@/components/board/kanbanBoard/KanbanBoard';
 import BoardPresence, { type BoardPresenceState } from '@/components/board/boardPresence/BoardPresence';
@@ -13,7 +14,7 @@ import type {
   AssigneeOption,
   BoardLabelOption,
 } from '@/components/board/boardCollab.types';
-import { EmptyState } from '@/components/ui';
+import { EmptyState, buttonClassName } from '@/components/ui';
 import { BoardColumn, BoardFilters, TaskPriority } from '@/types/board';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
@@ -46,6 +47,8 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
   const [boardColumns, setBoardColumns] = useState<BoardColumn[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Otro usuario lo ha borrado mientras estaba abierto (llega por WebSocket).
+  const [isDeleted, setIsDeleted] = useState(false);
 
   const [boardTitle, setBoardTitle] = useState<string | null>(null);
   // La conexión vive en KanbanBoard; aquí solo se guarda para la cabecera.
@@ -57,6 +60,7 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
     async function loadBoard() {
       setIsLoading(true);
       setError(null);
+      setIsDeleted(false);
       setAccess(null);
       setPresence(null);
       setAssigneeOptions([]);
@@ -156,6 +160,16 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
                 pulse
                 description="Cargando tablero…"
               />
+            ) : isDeleted ? (
+              <EmptyState
+                icon="delete"
+                title="Este tablero se ha borrado"
+                description="Otro participante lo ha borrado mientras lo tenías abierto."
+              >
+                <Link href="/boards" className={buttonClassName({ variant: 'primary', size: 'sm' })}>
+                  Volver a tableros
+                </Link>
+              </EmptyState>
             ) : error ? (
               <EmptyState
                 icon="error"
@@ -173,6 +187,10 @@ export default function BoardPageClient({ boardId }: { boardId: string }) {
                 boardLabels={boardLabels}
                 onBoardLabelsChange={setBoardLabels}
                 onPresenceChange={setPresence}
+                onBoardDeleted={() => {
+                  setIsDeleted(true);
+                  setPresence(null);
+                }}
               />
             )}
           </div>

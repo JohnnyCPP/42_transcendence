@@ -20,6 +20,7 @@ import { UsersService } from "../modules/users/users.service.js";
 import { noopBoardEvents } from "../ws/boardEvents.js";
 import { noopPresenceService, type PresenceService } from "../ws/presenceService.js";
 import { WebSocketNotificationDispatcher } from "../ws/notificationRooms.js";
+import { WebSocketOrganizationEvents } from "../ws/organizationEvents.js";
 import type { BoardEventPublisher } from "../ws/boardEvents.js";
 import type { Repositories } from "./createRepositories.js";
 
@@ -84,7 +85,9 @@ export	function	createServices(repositories: Repositories,
 	notificationDispatcher = new WebSocketNotificationDispatcher(presence);
 	notificationsService = new NotificationsService(repositories.notificationsRepository, notificationDispatcher, logError);
 	organizationsService = new OrganizationsService(repositories.organizationsRepository, usersService, notificationsService);
-	boardsService = new BoardsService(repositories.boardsRepository, organizationsService, notificationsService);
+	boardsService = new BoardsService(repositories.boardsRepository, organizationsService, notificationsService, boardEvents,
+		new WebSocketOrganizationEvents(repositories.organizationsRepository, presence,
+			(error) => logError(error, "organization events")));
 	listsService = new ListsService(repositories.listsRepository, boardsService, boardEvents);
 	cardsService = new CardsService(repositories.cardsRepository, listsService, boardEvents, notificationsService);
 	labelsService = new LabelsService(repositories.labelsRepository, boardsService, cardsService, boardEvents);
