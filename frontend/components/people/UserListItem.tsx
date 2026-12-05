@@ -22,7 +22,7 @@ type UserListItemProps = {
  * Fila de directorio: avatar, nombre, online y acciones de amistad.
  */
 export function UserListItem({
-  user,
+  user: restUser,
   status,
   isBusy = false,
   onAdd,
@@ -30,8 +30,10 @@ export function UserListItem({
   onAccept,
   onReject,
 }: UserListItemProps) {
+  const { resolveOnline, resolveUser } = useFriendPresence();
+  const user = resolveUser(restUser);
   const displayName = getPublicDisplayName(user);
-  const online = useFriendPresence().resolveOnline(user.id, user.online);
+  const online = resolveOnline(user.id, user.online);
 
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">

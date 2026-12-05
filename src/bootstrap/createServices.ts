@@ -68,7 +68,7 @@ export	function	createServices(repositories: Repositories,
 	let	usersService;
 
 	apiKeysService = new ApiKeysService(repositories.apiKeysRepository);
-	usersService = new UsersService(repositories.usersRepository);
+	usersService = new UsersService(repositories.usersRepository, presence);
 	sessionsService = new SessionsService(repositories.sessionsRepository, usersService);
 	totpService = new TotpService(new SecretBox(securityConfig.totpEncryptionKeyBase64));
 	recoveryCodesService = new RecoveryCodesService(repositories.twoFactorRepository);

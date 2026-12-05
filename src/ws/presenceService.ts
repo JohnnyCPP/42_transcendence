@@ -29,6 +29,31 @@ export class PresenceService {
     }
   }
 
+  /**
+   * Cambió el nombre o la foto de `user`: se avisa a sus amigos conectados
+   * (los mismos que reciben su presencia) con `friend:profile`.
+   */
+  profileChanged(user: { id: string; username: string; displayName: string | null; avatarUrl: string | null }): void {
+    void this.sendToFriends(user.id, { type: 'friend:profile', user }).catch(this.logError);
+  }
+
+  private async sendToFriends(userId: string, payload: object): Promise<void> {
+    const message = JSON.stringify(payload);
+    const friendships = await this.friends.listForUser(userId, 'accepted');
+
+    for (const friendship of friendships) {
+      const friendId = friendship.userAId === userId ? friendship.userBId : friendship.userAId;
+      for (const socket of this.clients.get(friendId) ?? []) {
+        if (!this.subscribers.has(socket) || socket.readyState !== socket.OPEN) continue;
+        try {
+          socket.send(message, (error) => { if (error) this.logError(error); });
+        } catch (error) {
+          this.logError(error);
+        }
+      }
+    }
+  }
+
   connect(socket: AuthenticatedSocket): void {
     const id = socket.user.id;
     const timer = this.pending.get(id);
@@ -148,6 +173,8 @@ export	const	noopPresenceService: PresenceService = {
 	// Methods used by FriendsService
 	isOnline: () => false,
 	notifyFriendRequest: () => {},
+	// Method used by UsersService
+	profileChanged: () => {},
 	// Method used by WebSocketNotificationDispatcher
 	sendToUser: () => {},
 	// Other public methods used elsewhere; keep as no-ops so the object is

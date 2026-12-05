@@ -22,6 +22,8 @@ import { useUserSocketEvents, useUserSocketSend } from '@/lib/UserSocketProvider
  *   amigo, o al recargar la lista de amigos).
  * - Uno mismo siempre está en línea: si estás viendo la página, tu socket
  *   está abierto.
+ * - Si un amigo cambia su nombre o su foto llega `friend:profile`, y
+ *   `resolveUser` devuelve sus datos nuevos sin recargar.
  */
 type FriendPresenceContextValue = {
   /**
@@ -31,18 +33,25 @@ type FriendPresenceContextValue = {
    */
   resolveOnline: (userId: string, restOnline: boolean | undefined) => boolean | undefined;
   resync: () => void;
+  /** El usuario con su nombre y foto más recientes (si cambiaron por WebSocket). */
+  resolveUser: <T extends LiveProfileFields>(user: T) => T;
 };
+
+type LiveProfileFields = { id: string; displayName: string | null; avatarUrl?: string | null };
+type FriendProfile = { id: string; username: string; displayName: string | null; avatarUrl: string | null };
 
 const FriendPresenceContext = createContext<FriendPresenceContextValue | null>(null);
 
 type PresenceStateMessage = { users?: Array<{ id: string; status: string }> };
 type PresenceChangeMessage = { userId?: string; status?: string };
+type ProfileChangeMessage = { user?: FriendProfile };
 
 export function FriendPresenceProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const sessionUserId = user?.id ?? null;
   const send = useUserSocketSend();
   const [onlineById, setOnlineById] = useState<Record<string, boolean>>({});
+  const [profileById, setProfileById] = useState<Record<string, FriendProfile>>({});
 
   useUserSocketEvents((message) => {
     if (message.type === 'ready') {
@@ -60,6 +69,13 @@ export function FriendPresenceProvider({ children }: { children: ReactNode }) {
 
       if (typeof userId === 'string')
         setOnlineById((prev) => ({ ...prev, [userId]: status === 'online' }));
+      return;
+    }
+    if (message.type === 'friend:profile') {
+      const { user: profile } = message as ProfileChangeMessage;
+
+      if (profile && typeof profile.id === 'string')
+        setProfileById((prev) => ({ ...prev, [profile.id]: profile }));
     }
   });
 
@@ -74,7 +90,19 @@ export function FriendPresenceProvider({ children }: { children: ReactNode }) {
 
   const resync = useCallback(() => send({ type: 'subscribe:friends' }), [send]);
 
-  const value = useMemo(() => ({ resolveOnline, resync }), [resolveOnline, resync]);
+  const resolveUser = useCallback(
+    <T extends LiveProfileFields>(user: T): T => {
+      const live = profileById[user.id];
+
+      return live ? { ...user, displayName: live.displayName, avatarUrl: live.avatarUrl } : user;
+    },
+    [profileById]
+  );
+
+  const value = useMemo(
+    () => ({ resolveOnline, resync, resolveUser }),
+    [resolveOnline, resync, resolveUser]
+  );
 
   return <FriendPresenceContext.Provider value={value}>{children}</FriendPresenceContext.Provider>;
 }

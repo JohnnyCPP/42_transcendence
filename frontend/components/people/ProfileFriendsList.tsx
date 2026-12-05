@@ -26,7 +26,7 @@ export function ProfileFriendsList({
   error = null,
   title = 'Amigos',
 }: ProfileFriendsListProps) {
-  const { resolveOnline } = useFriendPresence();
+  const { resolveOnline, resolveUser } = useFriendPresence();
 
   return (
     <section className={`space-y-4 ${uiStyles.surfaceCard}`}>
@@ -57,7 +57,8 @@ export function ProfileFriendsList({
         />
       ) : (
         <ul className="divide-y divide-outline-variant">
-          {friends.map((friend) => {
+          {friends.map((restFriend) => {
+            const friend = resolveUser(restFriend);
             const displayName = getPublicDisplayName(friend);
             const online = resolveOnline(friend.id, friend.online);
             return (

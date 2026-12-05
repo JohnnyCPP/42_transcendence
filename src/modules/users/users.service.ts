@@ -4,9 +4,21 @@ import { GLOBAL_ROLES } from '../authorization/roles.js';
 import type { UsersRepository } from './users.repository.js';
 import { defaultPagination, type Page, type PaginationInput } from '../../shared/pagination.js';
 
+/** Avisa en tiempo real de que cambió el perfil público (nombre o foto). */
+export interface ProfileEventPublisher {
+  profileChanged(user: PublicUser): void;
+}
+
+export const noopProfileEvents: ProfileEventPublisher = { profileChanged: () => {} };
+
+function toPublicUser({ id, username, displayName, avatarUrl }: User): PublicUser {
+  return { id, username, displayName, avatarUrl };
+}
+
 export class UsersService 
 {
-  constructor(private readonly usersRepository: UsersRepository) {}
+  constructor(private readonly usersRepository: UsersRepository,
+    private readonly profileEvents: ProfileEventPublisher = noopProfileEvents) {}
 
   createUser(input: CreateUserInput): Promise<User> 
   {
@@ -57,6 +69,7 @@ export class UsersService
   async updateProfile(id: string, changes: UserProfileChanges): Promise<User> {
     const updated = await this.usersRepository.updateProfile(id, changes);
     if (!updated) throw notFound('User not found', 'USER_NOT_FOUND');
+    this.profileEvents.profileChanged(toPublicUser(updated));
     return updated;
   }
 
@@ -64,6 +77,8 @@ export class UsersService
     if (!(await this.usersRepository.replaceAvatar(userId, previousUrl, avatarUrl))) {
       throw conflict('Avatar changed. Reload the profile and try again.', 'AVATAR_CHANGED');
     }
+    const user = await this.usersRepository.findById(userId);
+    if (user) this.profileEvents.profileChanged(toPublicUser(user));
   }
 
   async updateManagedUser(actorId: string, id: string, changes: UserChanges): Promise<User> {

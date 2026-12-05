@@ -50,8 +50,8 @@ export function PublicProfilePage() {
   const [shellSearch, setShellSearch] = useState('');
   const profile = usePublicProfile(userId);
   const friends = useProfileFriends(userId);
-  const user = profile.profile;
-  const { resolveOnline } = useFriendPresence();
+  const { resolveOnline, resolveUser } = useFriendPresence();
+  const user = profile.profile ? resolveUser(profile.profile) : null;
   const online = user ? resolveOnline(user.id, user.online) : undefined;
 
   return (
